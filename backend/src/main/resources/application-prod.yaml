@@ -1,0 +1,8 @@
+spring:
+  main:
+    banner-mode: 'off'
+
+logging:
+  structured:
+    format:
+      console: ecs

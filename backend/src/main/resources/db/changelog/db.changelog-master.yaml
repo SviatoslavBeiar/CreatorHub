@@ -2,3 +2,9 @@ databaseChangeLog:
   - include:
       file: changes/001-baseline.yaml
       relativeToChangelogFile: true
+  - include:
+      file: user/002-account-tables.sql
+      relativeToChangelogFile: true
+  - include:
+      file: auth/003-token-tables.sql
+      relativeToChangelogFile: true

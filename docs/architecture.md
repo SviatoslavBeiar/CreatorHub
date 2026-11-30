@@ -1,38 +1,45 @@
 # Architecture
 
-CreatorHub is a modular monolith. One Spring Boot process owns API requests and transactions. A React single-page app calls the same-origin `/api` namespace. PostgreSQL persists application data, and Liquibase controls schema changes. Vite proxies development requests and Nginx proxies requests in Compose.
+CreatorHub runs one Spring Boot API and one PostgreSQL database. The React app calls the same-origin `/api` namespace, proxied by Vite locally and Nginx in Compose. Liquibase owns schema changes. Hibernate validates mapped tables at startup.
 
-```text
-Browser -> Vite (development) or Nginx (Compose) -> Spring MVC /api -> PostgreSQL
+```mermaid
+flowchart LR
+    Browser --> Proxy[Vite or Nginx]
+    Proxy --> API[Spring MVC API]
+    API --> DB[(PostgreSQL)]
 ```
 
 ## Module ownership
 
-| Module | Responsibility and boundary |
+Packages under `com.creatorhub` use the names below. Phase 01 implements `user` persistence and `auth` schema. The other business packages describe future boundaries. Health and shared runtime configuration sit outside the business modules.
+
+| Package | Owns |
 | --- | --- |
-| Authentication | Identity verification, credentials and session lifecycle. Resolves the authenticated principal through Users. |
-| Users | Account identity, profile and global role assignments. |
-| Creators | Creator profiles, public creator identity and ownership. |
-| Membership tiers | Creator tier definitions, benefit descriptions and sellable pricing revisions. |
-| Subscriptions | Membership lifecycle and entitlement decisions. Consumes confirmed Billing outcomes. |
-| Billing | Provider integration, external references, payment events, commissions and payout reconciliation. |
-| Posts | Creator publishing, audience settings and access decisions using Subscriptions. |
-| Media | Upload lifecycle, storage metadata and authorization for media delivery. |
-| Comments | Comments and deletion rules within a post's access policy. |
-| Notifications | Delivery preferences, notification records and delivery attempts. |
-| Analytics | Derived engagement and revenue views using approved module data. |
-| Moderation | Reports, case review, enforcement and audit history. |
-| Administration | Privileged operations through the owning module's application interface. |
+| `auth` | Registration, credential workflows, verification, session rotation and token revocation. Consumes the account and role API from `user`. |
+| `user` | Accounts, password hash persistence, profiles, roles, and account status. |
+| `creator` | Creator profile, monetization eligibility, categories and follows. |
+| `membership` | Membership tiers, benefits and immutable price revisions. |
+| `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
+| `billing` | Provider account references, Checkout, financial records, and settlement reconciliation. |
+| `post` | Creator publishing, audiences, tags and post attachments. |
+| `media` | Storage metadata, upload lifecycle and access to stored assets. |
+| `community` | Comments, reactions and bookmarks. Enforces the post's access policy. |
+| `notification` | Delivery preferences, notifications and dispatch. |
+| `analytics` | Derived metrics from approved module data. |
+| `moderation` | Reports, case review, and enforcement through the responsible module. |
+| `admin` | Privileged workflows and audit records. |
 
-Backend packages under `com.creatorhub` follow these boundaries. The foundation implements infrastructure and a health endpoint. Business module packages document their intended ownership and gain code as their use cases are implemented. The frontend groups its health query and presentation as one feature.
+## Boundaries
 
-## Module interaction
+- Organize code within a feature by responsibility when it has a concrete implementation. Controllers use DTOs. Application services own transactions and decisions, and repositories and entities stay internal to their feature.
+- Cross-module calls use a narrow API with UUIDs or immutable values. Keep JPA associations inside one module. A cross-module database foreign key protects integrity without introducing a JPA association across modules.
+- ArchUnit checks dependency cycles, persistence isolation and HTTP-layer rules. Shared infrastructure depends on neither domain entities nor business packages.
+- The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
-- Keep controllers, DTOs, application logic and persistence code in the feature that owns them. Create subpackages when the feature needs them.
-- Call another module through its application interface and pass UUIDs or immutable data. Keep cross-module dependencies acyclic. Use the owning module for writes and keep JPA relations inside the owning module.
-- Place transaction boundaries on application use cases. Introduce durable events when a workflow needs independent retries or asynchronous delivery.
-- Validate input at the API boundary and enforce invariants in application logic and database constraints. Serialize DTOs and keep entity mapping explicit.
+## HTTP and runtime
 
-## Operational interface
+`GET /api/health` is the only public operation and reports process liveness after startup. PostgreSQL has a separate startup probe in Compose. API failures handled by MVC use RFC 9457, and validation responses map errors to field names and safe messages. [OpenAPI](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
 
-The HTTP contract is specified in [openapi.yaml](openapi.yaml). `GET /api/health` verifies that the API process can answer HTTP after startup. It is a liveness signal. PostgreSQL has a separate Compose startup probe. Add a separate readiness signal if deployment needs to check ongoing dependency availability.
+Development and test profiles use console output. The production profile uses structured JSON console logs. Datasource credentials come from the environment, and JVM-side auditing and JDBC use UTC instants. [Setup](../README.md)
+
+The frontend separates application setup and routing, page composition, feature queries, UI components and shared HTTP infrastructure. It parses HTTP responses at runtime and keeps error presentation independent of provider messages.

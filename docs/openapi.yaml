@@ -21,6 +21,12 @@ paths:
                 $ref: '#/components/schemas/HealthResponse'
               example:
                 status: UP
+        '500':
+          description: The API could not complete the request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   schemas:
     HealthResponse:
@@ -32,3 +38,20 @@ components:
         status:
           type: string
           const: UP
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail, instance]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          const: 500
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference

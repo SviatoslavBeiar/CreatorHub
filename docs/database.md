@@ -1,15 +1,202 @@
-# Database
+# PostgreSQL schema
 
-CreatorHub uses PostgreSQL 18. Compose mounts the `postgres-data` named volume at `/var/lib/postgresql`, the PostgreSQL 18 image's volume root. Local clients can connect to the published loopback port. The backend uses the internal Compose hostname `postgres`. [PostgreSQL official image](https://hub.docker.com/_/postgres)
+Phase 01 deploys seven tables in `public` for accounts, roles, profiles, and authentication records. The remaining sections specify the target relational design. Their tables, constraints, and indexes will be introduced with their modules.
 
-Liquibase bootstraps schema history and records the foundation baseline in `databasechangelog` and `databasechangeloglock`. Business tables arrive alongside their owning features. Hibernate uses `ddl-auto=validate`, and Open Session in View is disabled.
+## Conventions and migrations
 
-## Migrations and data modeling
+- Application tables have a UUID primary key named `id`. Association tables also have unique constraints over the participating keys. The deployed PostgreSQL schema can generate UUIDs for SQL inserts, and JPA assigns UUIDs to entities it persists.
+- Store timestamps as `timestamptz` and map them to Java `Instant`. Use UTC for auditing and the database session. Use `created_at` and `updated_at` on mutable records where lifecycle tracking is required. Append-only records keep their occurrence timestamp.
+- Use named foreign keys. Planned foreign keys default to `ON DELETE RESTRICT` and `ON UPDATE NO ACTION`, with deletion exceptions listed in each section. Index referencing keys when a join, parent delete, or observed access path needs it. A leading column of a unique index can serve the same lookup.
+- Use `varchar` with named checks for bounded states. Use nonnegative `bigint` minor units plus an uppercase three-letter ISO 4217 currency on monetary records. Signed adjustments document their sign convention. Application validation must verify supported currencies and provider limits.
+- Each owner controls its tables through ordered Liquibase changesets. Keep applied changesets and their paths immutable. Use expand, backfill, and contract migrations when old and new processes will overlap. Test fresh installs and upgrades. Hibernate runs with `ddl-auto=validate` and Open Session in View is disabled.
+- Compose mounts PostgreSQL 18 data under `/var/lib/postgresql`. For production, provision separate database roles for application traffic and migrations and verify backup recovery. [PostgreSQL constraints](https://www.postgresql.org/docs/18/ddl-constraints.html) · [PostgreSQL image](https://hub.docker.com/_/postgres)
 
-- Add unique, ordered change sets to the changelog. Treat published changes as immutable and use forward migrations for corrections.
-- Use Java `UUID` with PostgreSQL `uuid` for application IDs. Keep provider-assigned identifiers in separate columns with uniqueness scoped to the provider account when necessary.
-- Store instants in `timestamptz`. Record monetary values as integer minor units with their currency. Add foreign keys where they protect integrity, with deletion and retention behavior defined by the owning modules.
-- Keep schema changes compatible with overlapping releases when deployments require them. Test migrations on a clean database and representative prior data once business tables exist.
-- Use verified backups and restore procedures in deployed environments. The Compose bootstrap role is suitable for local development. Before production, provision a restricted application role and a separate migration role.
+## Accounts and authentication records (implemented)
 
-The PostgreSQL integration test exercises migrations against the same database major version used by Compose.
+```mermaid
+erDiagram
+    users ||--o| user_profiles : has
+    users ||--o{ user_roles : receives
+    roles ||--o{ user_roles : defines
+    users ||--o{ refresh_tokens : issues
+    users ||--o{ email_verification_tokens : verifies
+    users ||--o{ password_reset_tokens : resets
+```
+
+| Table | Owner | Columns besides ID and key rules |
+| --- | --- | --- |
+| `users` | `user` | `email` (254), `username` (32), `password_hash` (255), `status`, `created_at`, `updated_at`. Unique expression indexes on `lower(email)` and `lower(username)` also support direct lookup. Usernames are ASCII letters, digits or underscores and contain 3–32 characters. `status` defaults to `PENDING_VERIFICATION` and accepts that state plus `ACTIVE`, `SUSPENDED`, `BANNED`, and `DEACTIVATED`. |
+| `roles` | `user` | Unique `name`, limited to `USER`, `CREATOR`, `MODERATOR`, and `ADMIN`. The migration seeds one row per name. |
+| `user_roles` | `user` | `user_id`, `role_id`, `assigned_at`. Unique pair `(user_id, role_id)` and index leading with `role_id`. |
+| `user_profiles` | `user` | Unique `user_id`, `display_name` (100), optional `bio` (1000), `created_at`, `updated_at`. |
+| `refresh_tokens` | `auth` | `user_id`, `family_id`, unique `token_hash`, `created_at`, `expires_at`, optional `revoked_at`. The family identifier groups rotations. |
+| `email_verification_tokens` | `auth` | `user_id`, unique `token_hash`, `created_at`, `expires_at`, optional `used_at`. |
+| `password_reset_tokens` | `auth` | `user_id`, unique `token_hash`, `created_at`, `expires_at`, optional `used_at`. |
+
+The database checks the basic shape of identifiers and encoded password hashes, and it checks timestamp order. Token digests use 64 lowercase hexadecimal characters. Token indexes support user-wide invalidation, family revocation for refresh, and expiry maintenance. The ASCII username uses `C` collation. Email uses the built-in `pg_unicode_fast` collation and its Unicode lowercase mapping on UTF-8. Lookup and uniqueness use the same expression. Phase 02 must define any additional mailbox normalization and delivery policy. [PostgreSQL collation rules](https://www.postgresql.org/docs/18/collation.html) · [Expression indexes](https://www.postgresql.org/docs/18/indexes-expressional.html)
+
+Deleting a user cascades to its profile, role assignments, and auth token rows. Deleting a role with assignments is restricted. User creation through the account factory requires the seeded `USER` role. That invariant lives in the account creation transaction, so the join table can also represent administrative assignments. Phase 02 must use the factory and keep privileged grant operations behind authorization. See [security.md](security.md).
+
+## Creators and discovery (planned)
+
+```mermaid
+erDiagram
+    users ||--o| creator_profiles : owns
+    creator_profiles ||--o{ creator_categories : classified_as
+    categories ||--o{ creator_categories : classifies
+    creator_profiles ||--o{ creator_follows : followed_by
+    users ||--o{ creator_follows : follows
+    creator_profiles ||--o{ creator_stripe_accounts : onboards
+```
+
+| Table | Owner | Target columns and access paths |
+| --- | --- | --- |
+| `creator_profiles` | `creator` | Unique `user_id`, unique case-folded `slug`, `display_name`, `description`, `publication_status`, `monetization_status`, audit timestamps. Case-folded slug resolves public links. Monetization status follows onboarding and operational policy independently of role grants. |
+| `categories` | `creator` | Unique `slug`, `name`, optional `retired_at`. Slug resolves taxonomy pages. |
+| `creator_categories` | `creator` | `creator_id`, `category_id`, unique pair and reverse `(category_id, creator_id)` index for discovery. |
+| `creator_follows` | `creator` | `follower_user_id`, `creator_id`, `created_at`. Unique pair and `(creator_id, created_at, id)` for follower lists. |
+| `creator_stripe_accounts` | `billing` | `creator_id`, `stripe_account_id`, `livemode`, `onboarding_status`, `charges_enabled`, `payouts_enabled`, audit timestamps, optional `retired_at`. Unique `(livemode, stripe_account_id)` and at most one current account per `(creator_id, livemode)` via a partial unique index. Historical account rows remain addressable. |
+
+Deleting either parent cascades through `creator_categories` and `creator_follows`. Account ownership and Stripe account references use `RESTRICT`. Retire categories and creator profiles from discovery while they are still in use.
+
+## Membership tiers and subscriptions (planned)
+
+```mermaid
+erDiagram
+    creator_profiles ||--o{ membership_tiers : offers
+    membership_tiers ||--o{ tier_prices : prices
+    membership_tiers ||--o{ tier_benefits : describes
+    users ||--o{ subscriptions : subscribes
+    creator_profiles ||--o{ subscriptions : serves
+    membership_tiers ||--o{ subscriptions : grants
+    tier_prices ||--o{ subscriptions : prices
+    subscriptions ||--o{ subscription_history : records
+    tier_prices o|--o{ subscription_history : previous_price
+    tier_prices o|--o{ subscription_history : resulting_price
+```
+
+| Table | Owner | Target columns and access paths |
+| --- | --- | --- |
+| `membership_tiers` | `membership` | `creator_id`, per-creator unique `slug`, `name`, `description`, `visibility`, `sort_order`, audit timestamps, optional `archived_at`. Index creator, active publication state and sort order for storefront reads. |
+| `tier_prices` | `membership` | `tier_id`, `revision`, `amount_minor`, `currency`, `billing_interval`, `interval_count`, `effective_from`, optional `retired_at`. Unique `(tier_id, revision)`. Use a partial unique index for a current sellable row per tier, currency and cadence. Amount, currency, and cadence are immutable after publication. |
+| `tier_benefits` | `membership` | `tier_id`, `position`, `description`, unique `(tier_id, position)`. |
+| `subscriptions` | `subscription` | `subscriber_user_id`, `creator_id`, `tier_id`, `tier_price_id`, `status`, `started_at`, optional `current_period_start`, `current_period_end`, `cancel_at`, `ended_at`, audit timestamps. Partial unique `(subscriber_user_id, creator_id)` for `PENDING`, `TRIALING`, `ACTIVE`, `PAST_DUE` and `PAUSED`. Terminal `CANCELED` and `EXPIRED` rows remain as history. Index lists by creator/status and user/status. |
+| `subscription_history` | `subscription` | `subscription_id`, optional previous and resulting price IDs, previous status (nullable for creation), resulting status, `reason_code`, `occurred_at`, `source_kind`, and optional `source_key`. Ordered by `(subscription_id, occurred_at, id)`. A unique `(subscription_id, source_kind, source_key)` for identified events prevents applying the same source twice. |
+
+The subscription holds `creator_id` and `tier_id` alongside its price so PostgreSQL can enforce one open membership per creator. A composite FK `(tier_id, creator_id)` points to `membership_tiers`, and `(tier_price_id, tier_id)` points to `tier_prices`. Supporting composite unique keys on those parents prevent a price or tier from being associated with the wrong creator. This controlled duplication enables the partial uniqueness rule without a cross-table trigger. [PostgreSQL partial indexes](https://www.postgresql.org/docs/18/indexes-partial.html)
+
+Entitlements depend on validated state, tier, and access interval. A checkout return or global role does not grant access. Creators may subscribe to other creators; the application rejects self-subscription using the creator's owner account. Write a history entry in the same transaction as each transition. Use restrictive foreign keys for tier prices, subscriptions and their history. Archive retired tiers and prices. Tier benefits may cascade with a deleted unpublished tier.
+
+## Posts and media (planned)
+
+```mermaid
+erDiagram
+    creator_profiles ||--o{ posts : publishes
+    creator_profiles ||--o{ media_assets : owns
+    posts ||--o{ post_tiers : restricts_to
+    membership_tiers ||--o{ post_tiers : qualifies_for
+    posts ||--o{ post_media : attaches
+    media_assets ||--o{ post_media : appears_in
+    posts ||--o{ post_tags : labeled_as
+    tags ||--o{ post_tags : labels
+```
+
+| Table | Owner | Target columns and access paths |
+| --- | --- | --- |
+| `posts` | `post` | `creator_id`, `slug`, `title`, `body`, `publication_status`, `audience`, optional `published_at` and `deleted_at`, audit timestamps. Unique `(creator_id, slug)` and a partial published-feed index on `(creator_id, published_at DESC, id)`. |
+| `post_tiers` | `post` | `post_id`, `tier_id`, unique pair and reverse index by tier. The publish transaction verifies the post and allowed tiers belong to the same creator. |
+| `media_assets` | `media` | `creator_id`, `storage_key`, `content_type`, `size_bytes`, optional checksum, `processing_status`, audit timestamps. Store only metadata in PostgreSQL. Unique storage key and `(processing_status, created_at)` for pending work when a worker ships. |
+| `post_media` | `post` | `post_id`, `media_id`, `position`, optional `alt_text`, unique `(post_id, media_id)` and `(post_id, position)`. Reverse index by `media_id` helps unlinked-asset checks. |
+| `tags` | `post` | Unique `slug`, `display_name`. |
+| `post_tags` | `post` | `post_id`, `tag_id`, unique pair and reverse index `(tag_id, post_id)`. |
+
+Posts may be public, creator-member-only, or limited to explicitly listed tiers. Publish tier-restricted posts only with at least one valid tier link. Authorize media through the parent content and creator policy before issuing time-limited URLs. Posts soft-delete during normal operations. On allowed physical deletion, attachment, audience, and tag links cascade with the post. Restrict deletion of a linked asset or tier. Remove unlinked objects through the Media module.
+
+## Billing, settlements, and the Stripe inbox (planned)
+
+```mermaid
+erDiagram
+    users ||--o{ stripe_customers : pays_as
+    creator_stripe_accounts ||--o{ payouts : settles
+    creator_stripe_accounts ||--o{ transfers : receives
+    stripe_customers ||--o{ checkout_sessions : starts
+    tier_prices ||--o{ checkout_sessions : selects
+    subscriptions o|--o{ checkout_sessions : completes
+    subscriptions ||--o{ invoices : bills
+    stripe_customers ||--o{ invoices : billed_to
+    invoices ||--o{ payments : collects
+    payments ||--o{ refunds : reverses
+    payments ||--o{ platform_fees : produces
+    refunds o|--o{ platform_fees : adjusts
+    payments ||--o{ transfers : allocates
+    transfers o|--o{ transfers : reverses
+    payments ||--o{ payment_disputes : contested_by
+    stripe_webhook_events {
+        uuid id PK
+        string stripe_event_id
+        string provider_account_id
+        boolean livemode
+    }
+```
+
+Use the resolved Stripe account context ID and `livemode` across provider records. External IDs have unique `(provider_account_id, livemode, external_id)` indexes per object type when present. Select where Stripe Customer, Price, and subscription IDs reside when the charge model is decided. The subscription reference and provider price mapping must be uniquely resolvable in that scope before enabling checkout. A transfer credits a connected account. A payout can settle many balance movements, so it remains separate from individual transfers.
+
+| Table | Owner | Target columns and access paths |
+| --- | --- | --- |
+| `stripe_customers` | `billing` | `user_id`, Stripe customer ID, account and mode, audit timestamps. Unique `(user_id, provider_account_id, livemode)` for one reusable customer in each context. |
+| `checkout_sessions` | `billing` | `stripe_customer_id`, `tier_price_id`, optional `subscription_id`, optional Stripe session ID, account and mode, unique internal `idempotency_key`, status, `expires_at`, audit timestamps. Index open attempts for a customer and price. |
+| `invoices` | `billing` | `subscription_id`, `stripe_customer_id`, Stripe invoice ID, account and mode, status, `total_minor`, `currency`, billing period, `issued_at`, optional `paid_at`. Index `(subscription_id, issued_at, id)`. |
+| `payments` | `billing` | `invoice_id`, Stripe payment intent ID, optional charge ID scoped uniquely, account and mode, status, `amount_minor`, `currency`, `occurred_at`. Index by invoice and time. |
+| `refunds` | `billing` | `payment_id`, Stripe refund ID, account and mode, status, `amount_minor`, `currency`, `reason_code`, `occurred_at`. Index `(payment_id, occurred_at, id)`. |
+| `platform_fees` | `billing` | `payment_id`, optional `refund_id`, account and mode, optional external fee entry ID, `kind`, signed `amount_minor`, `currency`, optional `rate_bps` snapshot, `occurred_at`. Unique accounting source per payment and adjustment. Fee collections are positive. Reversals are negative. |
+| `transfers` | `billing` | `payment_id`, `creator_stripe_account_id`, optional `reverses_transfer_id`, external transfer or reversal ID, account and mode, status, signed `amount_minor`, `currency`, `occurred_at`. Index by payment and connected account/time. A reversal references the original transfer. |
+| `payouts` | `billing` | `creator_stripe_account_id`, Stripe payout ID, account and mode, status, `amount_minor`, `currency`, `created_at`, optional `arrival_at`. Index by connected account and time for reconciliation. |
+| `stripe_webhook_events` | `billing` | Stripe event ID, account and mode, event type and API version, `received_at`, `processing_status`, `attempt_count`, optional `next_attempt_at` and `processed_at`, minimized JSONB event data with a retention limit. Unique event ID in context and partial index for pending retry work. Persist only after signature verification. |
+| `payment_disputes` | `billing` | `payment_id`, Stripe dispute ID, account and mode, status, `amount_minor`, `currency`, `reason_code`, opened time, optional evidence due and closed times. Index by payment and open evidence deadline. |
+
+Use restrictive financial foreign keys and validate context and currency consistency across linked records. Tie refund and fee adjustments to the same payment. Within a locked transaction, prevent cumulative successful refunds or reversals from exceeding their source amount. Append corrections as adjustments and retain provider references for reconciliation. Deduplicate both webhook delivery and the business effect because distinct events can describe the same operation. Delay physical deletion of referenced accounts until the financial retention policy permits it. Use atomic transitions with row-level locks for financial effects. Add optimistic version fields only when an editing workflow needs stale-write detection. [Payments design](payments.md)
+
+## Community, messaging, and operations (planned)
+
+```mermaid
+erDiagram
+    posts ||--o{ comments : receives
+    users ||--o{ comments : writes
+    comments o|--o{ comments : parent_of
+    posts ||--o{ post_likes : receives
+    users ||--o{ post_likes : likes
+    comments ||--o{ comment_likes : receives
+    users ||--o{ comment_likes : likes
+    posts ||--o{ bookmarks : saved_as
+    users ||--o{ bookmarks : saves
+    users ||--o{ notifications : receives
+    users ||--o{ notification_preferences : sets
+    users ||--o{ reports : submits
+    users o|--o{ reports : reported_user
+    posts o|--o{ reports : reported_post
+    comments o|--o{ reports : reported_comment
+    reports ||--o{ moderation_actions : actions
+    users ||--o{ moderation_actions : performs
+    users o|--o{ audit_logs : actor
+    outbox_events {
+        uuid id PK
+        uuid aggregate_id
+        string aggregate_type
+        string event_type
+    }
+```
+
+| Table | Owner | Target columns and access paths |
+| --- | --- | --- |
+| `comments` | `community` | `post_id`, `author_user_id`, optional `parent_comment_id`, `body`, status, audit timestamps and optional `deleted_at`. FK `(parent_comment_id, post_id)` to `comments(id, post_id)` keeps replies on the same post. Index `(post_id, parent_comment_id, created_at, id)` for threads. Prevent parent cycles by allowing parents only on creation and excluding self-parenting. |
+| `post_likes` | `community` | `post_id`, `user_id`, `created_at`, unique pair, reverse by user for deletion and activity lookups. |
+| `comment_likes` | `community` | `comment_id`, `user_id`, `created_at`, unique pair, reverse by user. |
+| `bookmarks` | `community` | `user_id`, `post_id`, `created_at`, unique pair, `(user_id, created_at, id)` for saved items and reverse by post. |
+| `notifications` | `notification` | `recipient_user_id`, `kind`, optional logical `source_event_id`, narrowly shaped JSONB template parameters, `created_at`, optional `read_at`. Unique `(recipient_user_id, kind, source_event_id)` for identified events. Index `(recipient_user_id, created_at DESC, id)` and unread rows by recipient. |
+| `notification_preferences` | `notification` | `user_id`, `kind`, `channel`, `enabled`, `updated_at`. Unique `(user_id, kind, channel)` for recipient-specific preference. |
+| `reports` | `moderation` | `reporter_user_id`, exactly one of `target_user_id`, `target_post_id`, `target_comment_id`, `reason_code`, optional description, status and audit timestamps. Each target has a real FK. Index `(status, created_at, id)` for review and target lookups for repeat reports. |
+| `moderation_actions` | `moderation` | `report_id`, `actor_user_id`, `action`, `reason_code`, `occurred_at`. Index `(report_id, occurred_at, id)`. Changes to a user's status or content visibility go through the owning module. |
+| `audit_logs` | `admin` | Optional `actor_user_id`, `action`, `resource_type`, optional logical `resource_id`, correlation ID, `occurred_at`, optional redacted JSONB context. Index actor/time and resource/time. The logical resource ID preserves history when that resource is gone. |
+| `outbox_events` | Shared database infrastructure, originating module owns each event | `aggregate_type`, `aggregate_id`, `event_type`, `schema_version`, immutable JSONB payload, `created_at`, optional `published_at`, `attempt_count`, optional `next_attempt_at`. Index unpublished work by next-attempt time and ID. Write the event within the owning transaction. Consumers deduplicate by event ID. |
+
+Likes, bookmarks, preferences and recipient-owned notifications cascade with their parents. Soft-delete comments and posts when conversation or moderation history references them. Reports and moderation actions restrict deletion of referenced records. `audit_logs.actor_user_id` uses `SET NULL` on permitted physical erasure, while retained audit data stays pseudonymous. Outbox and audit resource IDs deliberately have no polymorphic FK to business tables. Analytics initially reads approved projections and owns no source-of-truth tables.
