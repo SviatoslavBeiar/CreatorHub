@@ -1,0 +1,36 @@
+# Local environment and tooling
+.env
+.env.*
+!.env.example
+!.env.*.example
+.local/
+*.log
+
+# Local credentials and key material
+.aws/
+.secrets/
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+
+# Build artifacts and dependencies
+target/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+.eslintcache
+
+# Editors and operating systems
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

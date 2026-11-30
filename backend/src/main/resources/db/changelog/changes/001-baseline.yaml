@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-baseline
+      author: creatorhub
+      changes:
+        - tagDatabase:
+            tag: foundation
