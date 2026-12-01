@@ -5,3 +5,7 @@ spring:
 logging:
   level:
     liquibase: WARN
+
+creatorhub:
+  auth:
+    secure-cookies: false

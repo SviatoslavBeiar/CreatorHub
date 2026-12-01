@@ -11,6 +11,7 @@ export interface ProblemDetails {
   readonly status?: number;
   readonly detail?: string;
   readonly instance?: string;
+  readonly code?: string;
   readonly errors?: readonly ValidationError[];
 }
 
@@ -41,7 +42,7 @@ export function parseProblemDetails(data: unknown): ProblemDetails | undefined {
     return undefined;
   }
 
-  const { type, title, status, detail, instance, errors } = data;
+  const { type, title, status, detail, instance, code, errors } = data;
   return {
     type: typeof type === 'string' ? type : 'about:blank',
     title: typeof title === 'string' ? title : undefined,
@@ -51,6 +52,7 @@ export function parseProblemDetails(data: unknown): ProblemDetails | undefined {
         : undefined,
     detail: typeof detail === 'string' ? detail : undefined,
     instance: typeof instance === 'string' ? instance : undefined,
+    code: typeof code === 'string' ? code : undefined,
     errors: Array.isArray(errors)
       ? errors.filter(isValidationError)
       : undefined,

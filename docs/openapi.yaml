@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.1.0
+  version: 0.2.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -27,31 +27,389 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/auth/csrf:
+    get:
+      summary: Initialize browser CSRF protection
+      security: []
+      responses:
+        '200':
+          description: Initialize browser CSRF protection.
+          headers:
+            Set-Cookie:
+              description: Sets the HttpOnly host-only CSRF cookie scoped to /api/v1/auth.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Csrf' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/register:
+    post:
+      summary: Register a pending account
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registration' }
+      responses:
+        '202':
+          description: Request accepted. Email delivery and account existence are deliberately undisclosed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/resend-verification:
+    post:
+      summary: Request another verification email
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailInput' }
+      responses:
+        '202':
+          description: Request accepted. Email delivery and account existence are deliberately undisclosed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/verify-email:
+    post:
+      summary: Verify an email with a single-use token
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenInput' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/login:
+    post:
+      summary: Start a session and issue an access token
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Login' }
+      responses:
+        '200':
+          description: Start a session and issue an access token.
+          headers:
+            Set-Cookie:
+              description: Sets the rotated HttpOnly host-only CH-REFRESH cookie, SameSite=Lax, scoped to /api/v1/auth and Secure in production.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Access' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/refresh:
+    post:
+      summary: Rotate a refresh cookie and issue an access token
+      security: [{csrfHeader: [], refreshCookie: []}]
+      responses:
+        '200':
+          description: Rotate a refresh cookie and issue an access token.
+          headers:
+            Set-Cookie:
+              description: Sets the rotated HttpOnly host-only CH-REFRESH cookie, SameSite=Lax, scoped to /api/v1/auth and Secure in production.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Access' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke the cookie's session and clear it
+      security: [{csrfHeader: []}]
+      responses:
+        '204':
+          description: Operation completed.
+          headers:
+            Set-Cookie:
+              description: Clears CH-REFRESH when applicable, using its original attributes.
+              schema: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/logout-all:
+    post:
+      summary: Revoke all sessions for the authenticated account
+      security: [{csrfHeader: [], bearerAuth: []}]
+      responses:
+        '204':
+          description: Operation completed.
+          headers:
+            Set-Cookie:
+              description: Clears CH-REFRESH when applicable, using its original attributes.
+              schema: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/me:
+    get:
+      summary: Read the authenticated account
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Read the authenticated account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/sessions:
+    get:
+      summary: List the authenticated account's active sessions
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: List the authenticated account's active sessions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/sessions/{sessionId}:
+    delete:
+      summary: Revoke an owned session
+      security: [{csrfHeader: [], bearerAuth: []}]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Operation completed.
+          headers:
+            Set-Cookie:
+              description: Clears CH-REFRESH when applicable, using its original attributes.
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/forgot-password:
+    post:
+      summary: Request a password recovery email
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailInput' }
+      responses:
+        '202':
+          description: Request accepted. Email delivery and account existence are deliberately undisclosed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/reset-password:
+    post:
+      summary: Reset the password and revoke sessions
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordReset' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/change-password:
+    post:
+      summary: Change the password and revoke sessions
+      security: [{csrfHeader: [], bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        '204':
+          description: Operation completed.
+          headers:
+            Set-Cookie:
+              description: Clears CH-REFRESH when applicable, using its original attributes.
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
+  securitySchemes:
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Send the token from GET /api/v1/auth/csrf with its CH-XSRF cookie.
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
+  responses:
+    BadRequest:
+      description: Invalid input or unusable token.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Unauthorized:
+      description: Invalid credentials or session.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Forbidden:
+      description: Request rejected by CSRF, origin, or authorization policy.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    NotFound:
+      description: Resource was unavailable to this account.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Conflict:
+      description: Username unavailable or refresh already in progress.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    RateLimit:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    InternalError:
+      description: The API could not complete the request.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
     HealthResponse:
       type: object
-      additionalProperties: false
-      required:
-        - status
+      required: [status]
       properties:
-        status:
-          type: string
-          const: UP
+        status: { type: string, const: UP }
+    Csrf:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    EmailInput:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    PasswordPair:
+      type: object
+      required: [password, passwordConfirmation]
+      properties:
+        password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
+        passwordConfirmation: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
+    Registration:
+      allOf:
+        - { $ref: '#/components/schemas/EmailInput' }
+        - { $ref: '#/components/schemas/PasswordPair' }
+        - type: object
+          required: [username, displayName]
+          properties:
+            username: { type: string, pattern: '^[A-Za-z0-9_]{3,32}$' }
+            displayName: { type: string, minLength: 1, maxLength: 100 }
+    Login:
+      allOf:
+        - { $ref: '#/components/schemas/EmailInput' }
+        - type: object
+          required: [password]
+          properties:
+            password: { type: string, minLength: 1, maxLength: 256, writeOnly: true }
+    TokenInput:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+    PasswordReset:
+      allOf:
+        - { $ref: '#/components/schemas/TokenInput' }
+        - { $ref: '#/components/schemas/PasswordPair' }
+    PasswordChange:
+      allOf:
+        - { $ref: '#/components/schemas/PasswordPair' }
+        - type: object
+          required: [currentPassword]
+          properties:
+            currentPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true }
+    User:
+      type: object
+      required: [id, email, username, displayName, roles, accountStatus, emailVerified, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        username: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: [string, 'null'], format: uri-reference }
+        roles:
+          type: array
+          items: { type: string, enum: [USER, CREATOR, MODERATOR, ADMIN] }
+        accountStatus: { type: string, enum: [PENDING_VERIFICATION, ACTIVE, SUSPENDED, BANNED, DEACTIVATED] }
+        emailVerified: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    Access:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken: { type: string }
+        expiresIn: { type: integer, minimum: 1 }
+        user: { $ref: '#/components/schemas/User' }
+    SessionList:
+      type: array
+      items:
+        type: object
+        required: [id, current, createdAt, expiresAt, lastActivityAt]
+        properties:
+          id: { type: string, format: uuid }
+          current: { type: boolean }
+          createdAt: { type: string, format: date-time }
+          expiresAt: { type: string, format: date-time }
+          lastActivityAt: { type: string, format: date-time }
+          device: { type: [string, 'null'] }
     ProblemDetails:
       type: object
-      required: [type, title, status, detail, instance]
+      required: [type, title, status]
       properties:
-        type:
-          type: string
-          format: uri-reference
-        title:
-          type: string
-        status:
-          type: integer
-          const: 500
-        detail:
-          type: string
-        instance:
-          type: string
-          format: uri-reference
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        code: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }

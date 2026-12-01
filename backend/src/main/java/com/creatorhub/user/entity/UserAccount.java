@@ -83,15 +83,32 @@ public class UserAccount {
         if (username == null || !USERNAME.matcher(username).matches()) {
             throw new IllegalArgumentException("A username must use 3 to 32 ASCII letters, digits or underscores.");
         }
-        if (passwordHash == null || passwordHash.length() > 255
-                || passwordHash.regionMatches(true, 0, "{noop}", 0, 6)
-                || !ENCODED_HASH.matcher(passwordHash).matches()) {
-            throw new IllegalArgumentException("An encoded password hash is required.");
-        }
-
-        UserAccount user = new UserAccount(email, username, passwordHash);
+        UserAccount user = new UserAccount(email, username, validatedHash(passwordHash));
         user.grantRole(userRole);
         return user;
+    }
+
+    public void activate() {
+        if (status != UserStatus.PENDING_VERIFICATION) {
+            throw new IllegalStateException("Only pending accounts can be verified.");
+        }
+        status = UserStatus.ACTIVE;
+    }
+
+    public void changePassword(String encodedPassword) {
+        passwordHash = validatedHash(encodedPassword);
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    private static String validatedHash(String hash) {
+        if (hash == null || hash.length() > 255 || hash.regionMatches(true, 0, "{noop}", 0, 6)
+                || !ENCODED_HASH.matcher(hash).matches()) {
+            throw new IllegalArgumentException("An encoded password hash is required.");
+        }
+        return hash;
     }
 
     /**

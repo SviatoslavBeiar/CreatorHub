@@ -31,6 +31,17 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(RestExceptionHandler.class);
     private static final URI ABOUT_BLANK = URI.create("about:blank");
 
+    @ExceptionHandler(ApiProblem.class)
+    ResponseEntity<ProblemDetail> apiProblem(ApiProblem exception) {
+        ProblemDetail body = problem(exception.status(), exception.getMessage());
+        body.setProperty("code", exception.code());
+        var response = ResponseEntity.status(exception.status());
+        if (exception.retryAfter() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1, exception.retryAfter().toSeconds())));
+        }
+        return response.body(body);
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     ProblemDetail resourceNotFound(ResourceNotFoundException exception) {
         return problem(HttpStatus.NOT_FOUND, exception.getMessage());
@@ -90,6 +101,9 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = status.is5xxServerError()
                 ? serverProblem(status, exception)
                 : problem(status, null);
+        if (status.is4xxClientError()) {
+            problem.setProperty("code", "invalid_request");
+        }
         return super.handleExceptionInternal(exception, problem, headers, status, request);
     }
 
@@ -100,6 +114,7 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
                 .addKeyValue("exception_type", exception.getClass().getName())
                 .log("Request handling failed (incident_id={})", incident);
         ProblemDetail problem = problem(status, "The server could not complete the request.");
+        problem.setProperty("code", "internal_error");
         problem.setInstance(URI.create("urn:uuid:" + incident));
         return problem;
     }
@@ -107,6 +122,7 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
     private static ProblemDetail validationProblem(List<Violation> violations) {
         ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Request validation failed.");
         problem.setProperty("errors", violations.stream().distinct().toList());
+        problem.setProperty("code", "validation_failed");
         return problem;
     }
 
