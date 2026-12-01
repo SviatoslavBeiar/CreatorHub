@@ -20,6 +20,7 @@ export async function requestJson(
     cache: 'no-store',
     ...options,
     mode: 'same-origin',
+    credentials: 'same-origin',
     headers,
     signal,
   });
@@ -37,6 +38,12 @@ export async function requestJson(
     throw new ApiError(response.status, problem);
   }
 
+  if (
+    response.status === 204 ||
+    (response.status === 202 && !response.headers.get('content-type'))
+  ) {
+    return undefined;
+  }
   return response.json();
 }
 

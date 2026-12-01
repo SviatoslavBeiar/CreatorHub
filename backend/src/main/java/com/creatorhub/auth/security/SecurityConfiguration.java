@@ -1,0 +1,120 @@
+package com.creatorhub.auth.security;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.Set;
+
+@Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
+@EnableConfigurationProperties(AuthSettings.class)
+public class SecurityConfiguration {
+    private static final String AUTH = "/api/v1/auth";
+    private static final Set<String> SAFE = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder decoder, AccessIdentity identity,
+                                            AuthSettings settings, ObjectMapper json) throws Exception {
+        var csrf = new CookieCsrfTokenRepository();
+        csrf.setCookieName("CH-XSRF");
+        csrf.setCookieCustomizer(cookie -> cookie.path(AUTH).httpOnly(true)
+                .sameSite("Lax").secure(settings.secureCookies()));
+
+        var entryPoint = (org.springframework.security.web.AuthenticationEntryPoint) (request, response, error) -> {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+            writeProblem(response, json, 401, "Unauthorized", "invalid_session", "A valid session is required.");
+        };
+        var denied = (org.springframework.security.web.access.AccessDeniedHandler) (request, response, error) -> {
+            if (error instanceof CsrfException) {
+                writeProblem(response, json, 403, "Forbidden", "csrf_invalid", "Refresh the request security token and try again.");
+            } else {
+                writeProblem(response, json, 403, "Forbidden", "access_denied", "Access to this resource is denied.");
+            }
+        };
+
+        return http
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .csrf(config -> config.csrfTokenRepository(csrf))
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint).accessDeniedHandler(denied))
+                .oauth2ResourceServer(resource -> resource.authenticationEntryPoint(entryPoint).accessDeniedHandler(denied)
+                        .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(identity)))
+                .headers(headers -> headers
+                        .referrerPolicy(policy -> policy.policy(ReferrerPolicy.NO_REFERRER))
+                        .frameOptions(frame -> frame.deny())
+                        .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'")))
+                .addFilterBefore(new TrustedOriginFilter(settings.frontendUrl().toString(), json), CsrfFilter.class)
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.GET, "/api/health", AUTH + "/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, AUTH + "/register", AUTH + "/login", AUTH + "/verify-email",
+                                AUTH + "/resend-verification", AUTH + "/forgot-password", AUTH + "/reset-password",
+                                AUTH + "/refresh", AUTH + "/logout").permitAll()
+                        .requestMatchers(HttpMethod.GET, AUTH + "/me", AUTH + "/sessions").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, AUTH + "/sessions/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
+                        .anyRequest().denyAll())
+                .build();
+    }
+
+    @Bean
+    static RoleHierarchy roleHierarchy() {
+        return RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_MODERATOR\nROLE_MODERATOR > ROLE_USER\nROLE_CREATOR > ROLE_USER");
+    }
+
+    private static void writeProblem(HttpServletResponse response, ObjectMapper json, int status, String title,
+                                     String code, String detail) throws IOException {
+        response.setStatus(status);
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        json.writeValue(response.getOutputStream(), Map.of("type", "about:blank", "title", title,
+                "status", status, "code", code, "detail", detail));
+    }
+
+    private static final class TrustedOriginFilter extends OncePerRequestFilter {
+        private final String origin;
+        private final ObjectMapper json;
+
+        private TrustedOriginFilter(String origin, ObjectMapper json) {
+            this.origin = origin;
+            this.json = json;
+        }
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            String supplied = request.getHeader(HttpHeaders.ORIGIN);
+            if (!SAFE.contains(request.getMethod()) && supplied != null && !origin.equals(supplied)) {
+                writeProblem(response, json, 403, "Forbidden", "access_denied", "This request origin is not allowed.");
+                return;
+            }
+            chain.doFilter(request, response);
+        }
+    }
+}

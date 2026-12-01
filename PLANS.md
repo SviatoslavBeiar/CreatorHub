@@ -12,15 +12,18 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Consolidate frontend routing, query configuration, HTTP errors, and reusable loading and error states. Keep the health page as the only API consumer.
 - Document the full relational design. Track planned tables and constraints separately from the deployed schema.
 
-## Phase 02. Authentication and JWT (next)
+## Phase 02. Authentication and JWT (locally verified)
 
-- Decide password encoding and upgrade policy, JWT key custody and rotation, browser token storage, CSRF protections, and the threat model. Keep access tokens short-lived and define refresh reuse detection with family revocation.
-- Implement public registration with server-assigned `USER`, email verification, sign-in, refresh rotation, logout, and password reset. Protect credential flows with enumeration-resistant responses, rate limits, and auditable state changes.
-- Define account status transitions and authorizations. Add tests for concurrent refresh, replay, invalidation, disabled accounts, and attempts to self-assign privileged roles before exposing routes.
+- Implemented pending registration, verification and resend with Mailpit, Argon2id password hashing, and password recovery and change.
+- Implemented RS256 access tokens, live account and role checks, refresh rotation and replay revocation, session management, and scoped HttpOnly cookies with same-origin CSRF protection.
+- Added the React authentication flows, dashboard, security and session pages, responsive layout, and persistent theme preference. Access tokens stay in memory.
+- Verified Java 25 packaging and all 42 backend tests, including 28 PostgreSQL tests. Verified a fresh Compose installation and upgraded the existing runtime database through changesets `004` and `005`.
+- Verified frontend type checking, linting, formatting, all 25 Vitest tests, and production build. Passed two Chrome Playwright journeys using real Mailpit messages and an isolated Compose database. Also verified the standalone Maven and Vite launch paths.
+- Production deployment still requires production key custody, HTTPS ingress, and SMTP configuration. [API contract](docs/authentication-contract.md) · [Security decisions](docs/security.md)
 
-## Phase 03. Creators, memberships, and content
+## Phase 03. Authorization, RBAC, and creator workflows (pending)
 
-Implement creator ownership and onboarding, tier and price management, membership entitlements, creator posts, gated media, and community interactions. Verify authorization for each audience and lifecycle state.
+Define authorization and RBAC policies before exposing privileged operations. Then implement creator ownership and onboarding, tier and price management, membership entitlements, creator posts, gated media, and community interactions. Verify authorization for each audience and lifecycle state.
 
 ## Phase 04. Billing and payouts
 

@@ -1,17 +1,18 @@
 # CreatorHub
 
-CreatorHub is the foundation for a creator membership platform. The React app displays the status of a Java 25 and Spring Boot 4.2 API. PostgreSQL 18 and Liquibase provide persistence for accounts, roles, profiles, and future authentication tokens.
+CreatorHub is a React and Spring Boot application for a creator membership platform. Phase 02 adds registration, email verification, sign-in, session management, and password recovery. PostgreSQL 18 and Liquibase own persistence.
 
 ## Start with Docker Compose
 
 Prerequisites are Docker with its engine running and the Compose v2 plugin.
 
 1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD` with a local password.
-2. Run `docker compose up --build --wait` from the repository root.
-3. Open [CreatorHub](http://localhost:3000). The page calls `/api/health` through its own origin and displays the result.
+2. With Java 25, run `java scripts/GenerateDevAuthKeys.java` from the repository root. Keep the generated files in `.local/auth-keys` across restarts. On POSIX, `export CREATORHUB_BACKEND_USER="$(id -u):$(id -g)"` lets the unprivileged container read the owner-only key.
+3. Run `docker compose up -d --build --wait` from the repository root. In the existing workspace use `docker compose --env-file .local/runtime.env -p creatorhub-runtime up -d --build --wait`.
+4. Open [CreatorHub](http://127.0.0.1:3000), register, and retrieve the verification link in [Mailpit](http://127.0.0.1:8025). Use the configured frontend origin exactly so that browser mutations pass the trusted-origin check. The original health UI is at `/status`.
 
 ```sh
-curl --fail http://localhost:3000/api/health
+curl --fail http://127.0.0.1:3000/api/health
 # {"status":"UP"}
 ```
 
@@ -21,19 +22,24 @@ The default host ports bind to loopback. Change `FRONTEND_PORT`, `BACKEND_PORT`,
 
 Prerequisites are a Java 25 JDK, Node.js 26 with npm, and a Docker engine for PostgreSQL and Testcontainers. The backend's Maven Wrapper downloads Maven on first use. On Linux and macOS, install `unzip` so the wrapper can extract the checksummed distribution.
 
-1. Complete the `.env` setup above and run `docker compose up -d --wait postgres`. If the full Compose stack is running, stop it first to free the API port.
-2. In `backend/`, export the following environment variables for the Java process and run `sh ./mvnw spring-boot:run` (PowerShell `./mvnw.cmd spring-boot:run`). Compose reads `.env` for itself. A locally launched Java process reads its shell environment.
+1. Complete the environment and signing key setup above. Run `docker compose up -d --wait postgres mailpit`, or keep the existing runtime stack and use the alternate application ports below.
+2. In IntelliJ IDEA, import `backend/pom.xml`, use JDK 25, and run `com.creatorhub.CreatorHubApplication` with the following environment. From the terminal in `backend/`, run `sh ./mvnw spring-boot:run` or PowerShell `./mvnw.cmd spring-boot:run`. Set `JAVA_HOME` to the JDK 25 installation for the wrapper.
 
    | Variable | Value for local development |
    | --- | --- |
    | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://127.0.0.1:5432/creatorhub`, adjusted for your port and database |
    | `SPRING_DATASOURCE_USERNAME` | Value of `POSTGRES_USER` |
    | `SPRING_DATASOURCE_PASSWORD` | Value of `POSTGRES_PASSWORD` |
-   | `SPRING_PROFILES_ACTIVE` | Optional. Set to `dev` for local development. |
+   | `SPRING_PROFILES_ACTIVE` | `dev` |
+   | `SERVER_ADDRESS` / `SERVER_PORT` | `127.0.0.1` / `8081` |
+   | `CREATORHUB_AUTH_PRIVATE_KEY` | `file:D:/CreatorHub/.local/auth-keys/private.pem` |
+   | `CREATORHUB_AUTH_PUBLIC_KEY` | `file:D:/CreatorHub/.local/auth-keys/public.pem` |
+   | `CREATORHUB_AUTH_FRONTEND_URL` | `http://127.0.0.1:5173` |
+   | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` | `127.0.0.1` / `1025` |
 
-3. In `frontend/`, run `npm ci` followed by `npm run dev`, then open [the Vite server](http://localhost:5173). Vite proxies `/api` to `http://127.0.0.1:8080`. Set `API_PROXY_TARGET` in the Vite process environment if your API listens elsewhere. `VITE_API_TIMEOUT_MS` optionally changes the browser's API deadline from its default of 5000 ms. Values prefixed with `VITE_` are public.
+3. In WebStorm, open `frontend/` and use Node 26. Run `npm ci`, set `API_PROXY_TARGET=http://127.0.0.1:8081` in the npm run configuration, and run `npm run dev -- --host 127.0.0.1`. Open [the Vite server](http://127.0.0.1:5173). In PowerShell, use `$env:API_PROXY_TARGET='http://127.0.0.1:8081'` and `npm.cmd run dev -- --host 127.0.0.1`. `VITE_API_TIMEOUT_MS` optionally changes the browser's API deadline from its default of 5000 ms. Values prefixed with `VITE_` are public.
 
-Select the `prod` backend profile in deployment to enable structured JSON console logging. The integration tests select `test` and obtain their database configuration from Testcontainers.
+Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mounted RSA keys, and a real SMTP relay. Configure `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, credentials, and the SMTP TLS settings in `.env.example` through the deployment environment. Mailpit is for local development. Integration tests select `test` and obtain their database configuration from Testcontainers.
 
 ## Run checks
 
@@ -53,6 +59,18 @@ npm test
 npm run format:check
 npm run build
 ```
+
+For browser tests, use a separate Compose project and an ignored `.local/e2e.env` with its own PostgreSQL password and ports. Use `FRONTEND_PORT=3300`, `BACKEND_PORT=8380`, `POSTGRES_PORT=55432`, `MAILPIT_WEB_PORT=8325`, and `MAILPIT_SMTP_PORT=1125`. The tests create accounts with unique addresses in that project's database.
+
+```sh
+docker compose --env-file .local/e2e.env -p creatorhub-e2e up -d --build --wait
+cd e2e
+npm ci
+npx playwright install chromium
+npm test
+```
+
+To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The test target can be switched with `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`.
 
 ## Design and roadmap
 

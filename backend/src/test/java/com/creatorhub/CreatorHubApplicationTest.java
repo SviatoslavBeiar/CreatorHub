@@ -57,7 +57,7 @@ class CreatorHubApplicationTest {
     }
 
     @Test
-    void appliesOnlyThePhaseOneSchemaAndSeedsRolesOnPostgres() {
+    void appliesAuthenticationMigrationsAndSeedsRolesOnPostgres() {
         String baselineTag = jdbc.sql("select tag from databasechangelog where id = :id")
                 .param("id", "001-baseline")
                 .query(String.class)
@@ -65,13 +65,14 @@ class CreatorHubApplicationTest {
 
         assertThat(baselineTag).isEqualTo("foundation");
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted").query(String.class).list())
-                .containsExactly("001-baseline", "002-user-tables", "002-global-roles", "003-auth-token-tables");
+                .containsExactly("001-baseline", "002-user-tables", "002-global-roles", "003-auth-token-tables",
+                        "004-auth-sessions", "005-session-order");
         assertThat(jdbc.sql("""
                 select table_name from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'
                 """).query(String.class).list()).containsExactlyInAnyOrder(
                 "databasechangelog", "databasechangeloglock", "users", "roles", "user_roles", "user_profiles",
-                "refresh_tokens", "email_verification_tokens", "password_reset_tokens");
+                "auth_sessions", "refresh_tokens", "email_verification_tokens", "password_reset_tokens");
         assertThat(jdbc.sql("select name from roles").query(String.class).list())
                 .containsExactlyInAnyOrder("USER", "CREATOR", "MODERATOR", "ADMIN");
         assertThat(jdbc.sql("select count(*) from users").query(Long.class).single()).isZero();
@@ -156,11 +157,16 @@ class CreatorHubApplicationTest {
     @Test
     void databaseCascadesWhenDeletingAnAccount() {
         UUID id = register("cascade@example.test", "cascade_test").getId();
+        UUID familyId = UUID.randomUUID();
         jdbc.sql("insert into user_profiles (user_id, display_name) values (?, ?)").params(id, "Delete me").update();
         jdbc.sql("""
+                insert into auth_sessions (id, user_id, family_id, created_at, expires_at, last_activity_at)
+                values (:family, :user, :family, current_timestamp, current_timestamp + interval '1 day', current_timestamp)
+                """).param("family", familyId).param("user", id).update();
+        jdbc.sql("""
                 insert into refresh_tokens (user_id, family_id, token_hash, expires_at)
-                values (?, gen_random_uuid(), repeat('a', 64), current_timestamp + interval '1 day')
-                """).param(id).update();
+                values (?, ?, repeat('a', 64), current_timestamp + interval '1 day')
+                """).params(id, familyId).update();
         jdbc.sql("""
                 insert into email_verification_tokens (user_id, token_hash, expires_at)
                 values (?, repeat('b', 64), current_timestamp + interval '1 day')
@@ -174,6 +180,7 @@ class CreatorHubApplicationTest {
         assertThat(jdbc.sql("""
                 select exists (select 1 from user_roles where user_id = :id)
                     or exists (select 1 from user_profiles where user_id = :id)
+                    or exists (select 1 from auth_sessions where user_id = :id)
                     or exists (select 1 from refresh_tokens where user_id = :id)
                     or exists (select 1 from email_verification_tokens where user_id = :id)
                     or exists (select 1 from password_reset_tokens where user_id = :id)

@@ -1,0 +1,107 @@
+import { useState } from 'react';
+import { Link, NavLink, Outlet } from 'react-router';
+
+import { useAuth } from '@/features/auth/auth-context';
+import { messageFor } from '@/features/auth/auth-fields';
+import type { Account } from '@/features/auth/auth-api';
+import { Button } from './button';
+import { FeedbackMessage } from './feedback-message';
+import { Wordmark } from './public-layout';
+import { ThemeToggle } from './theme-toggle';
+
+export function Avatar({ name }: { name: string }) {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => [...part][0])
+    .join('')
+    .toUpperCase();
+  return (
+    <span className="avatar" aria-hidden="true">
+      {initials || 'C'}
+    </span>
+  );
+}
+
+export function AppLayout({ user }: { user: Account }) {
+  const { store } = useAuth();
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function signOut() {
+    setError('');
+    setBusy(true);
+    try {
+      await store.signOut();
+    } catch (failure) {
+      setError(messageFor(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
+      <header className="app-topbar">
+        <Wordmark />
+        <div className="topbar-actions">
+          <ThemeToggle />
+          <div
+            className="account-control"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && menu) setMenu(false);
+            }}
+          >
+            <Button
+              className="button-quiet account-button"
+              aria-label="Account menu"
+              aria-expanded={menu}
+              aria-controls="account-actions"
+              onClick={() => setMenu((open) => !open)}
+            >
+              <Avatar name={user.displayName} />
+              <span>{user.displayName}</span>
+            </Button>
+            {menu && (
+              <div className="account-menu" id="account-actions">
+                <p>
+                  {user.displayName}
+                  <small>@{user.username}</small>
+                </p>
+                <Link to="/settings/security" onClick={() => setMenu(false)}>
+                  Security settings
+                </Link>
+                <Link to="/settings/sessions" onClick={() => setMenu(false)}>
+                  Active sessions
+                </Link>
+                <Button
+                  className="button-quiet"
+                  onClick={() => void signOut()}
+                  disabled={busy}
+                >
+                  {busy ? 'Signing out…' : 'Sign out'}
+                </Button>
+                {error && <FeedbackMessage error>{error}</FeedbackMessage>}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+      <aside className="app-sidebar">
+        <nav aria-label="Account navigation">
+          <NavLink to="/dashboard">Dashboard</NavLink>
+          <NavLink to="/settings/security">Security settings</NavLink>
+          <NavLink to="/settings/sessions">Active sessions</NavLink>
+        </nav>
+      </aside>
+      <main className="app-main" id="main-content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

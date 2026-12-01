@@ -1,6 +1,17 @@
 spring:
   application:
     name: creatorhub
+  mail:
+    host: localhost
+    port: 1025
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+      mail.smtp.auth: ${CREATORHUB_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${CREATORHUB_SMTP_STARTTLS:false}
+      mail.smtp.starttls.required: ${CREATORHUB_SMTP_STARTTLS:false}
+      mail.smtp.ssl.checkserveridentity: true
   profiles:
     default: dev
   datasource:
@@ -24,3 +35,22 @@ spring:
 
 server:
   shutdown: graceful
+  forward-headers-strategy: none
+
+creatorhub:
+  auth:
+    private-key: ${CREATORHUB_AUTH_PRIVATE_KEY:}
+    public-key: ${CREATORHUB_AUTH_PUBLIC_KEY:}
+    frontend-url: ${CREATORHUB_AUTH_FRONTEND_URL:http://127.0.0.1:3000}
+    mail-from: ${CREATORHUB_AUTH_MAIL_FROM:accounts@creatorhub.test}
+    access-ttl: ${CREATORHUB_AUTH_ACCESS_TTL:15m}
+    refresh-ttl: ${CREATORHUB_AUTH_REFRESH_TTL:30d}
+    verification-ttl: ${CREATORHUB_AUTH_VERIFICATION_TTL:24h}
+    reset-ttl: ${CREATORHUB_AUTH_RESET_TTL:30m}
+    replay-grace: ${CREATORHUB_AUTH_REPLAY_GRACE:3s}
+    argon-memory-kib: ${CREATORHUB_AUTH_ARGON_MEMORY_KIB:19456}
+    argon-iterations: ${CREATORHUB_AUTH_ARGON_ITERATIONS:2}
+    rate:
+      client-per-minute: ${CREATORHUB_AUTH_RATE_CLIENT_PER_MINUTE:120}
+      identity-per-minute: ${CREATORHUB_AUTH_RATE_IDENTITY_PER_MINUTE:10}
+      capacity: ${CREATORHUB_AUTH_RATE_CAPACITY:12000}

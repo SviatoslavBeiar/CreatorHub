@@ -2,3 +2,7 @@ spring:
   datasource:
     hikari:
       maximum-pool-size: 5
+
+creatorhub:
+  auth:
+    secure-cookies: false

@@ -1,6 +1,6 @@
 # PostgreSQL schema
 
-Phase 01 deploys seven tables in `public` for accounts, roles, profiles, and authentication records. The remaining sections specify the target relational design. Their tables, constraints, and indexes will be introduced with their modules.
+Phase 02 deploys eight application tables in `public` for accounts, roles, profiles, and authentication records. The remaining sections specify the target relational design. Their tables, constraints, and indexes will be introduced with their modules.
 
 ## Conventions and migrations
 
@@ -18,7 +18,8 @@ erDiagram
     users ||--o| user_profiles : has
     users ||--o{ user_roles : receives
     roles ||--o{ user_roles : defines
-    users ||--o{ refresh_tokens : issues
+    users ||--o{ auth_sessions : owns
+    auth_sessions ||--o{ refresh_tokens : rotates
     users ||--o{ email_verification_tokens : verifies
     users ||--o{ password_reset_tokens : resets
 ```
@@ -29,13 +30,16 @@ erDiagram
 | `roles` | `user` | Unique `name`, limited to `USER`, `CREATOR`, `MODERATOR`, and `ADMIN`. The migration seeds one row per name. |
 | `user_roles` | `user` | `user_id`, `role_id`, `assigned_at`. Unique pair `(user_id, role_id)` and index leading with `role_id`. |
 | `user_profiles` | `user` | Unique `user_id`, `display_name` (100), optional `bio` (1000), `created_at`, `updated_at`. |
-| `refresh_tokens` | `auth` | `user_id`, `family_id`, unique `token_hash`, `created_at`, `expires_at`, optional `revoked_at`. The family identifier groups rotations. |
+| `auth_sessions` | `auth` | `user_id`, `family_id`, absolute expiry, creation and last activity timestamps, optional revocation and coarse device label. `(user_id, family_id)` uniquely identifies a session's family. Indexes support active session listing and expiry cleanup. |
+| `refresh_tokens` | `auth` | `user_id`, `family_id`, unique `token_hash`, `created_at`, `expires_at`, optional `revoked_at`, `consumed_at` and `replaced_by`. A partial unique index allows one unconsumed and unrevoked token per family. Composite foreign keys constrain rotation to the same user and family. |
 | `email_verification_tokens` | `auth` | `user_id`, unique `token_hash`, `created_at`, `expires_at`, optional `used_at`. |
 | `password_reset_tokens` | `auth` | `user_id`, unique `token_hash`, `created_at`, `expires_at`, optional `used_at`. |
 
 The database checks the basic shape of identifiers and encoded password hashes, and it checks timestamp order. Token digests use 64 lowercase hexadecimal characters. Token indexes support user-wide invalidation, family revocation for refresh, and expiry maintenance. The ASCII username uses `C` collation. Email uses the built-in `pg_unicode_fast` collation and its Unicode lowercase mapping on UTF-8. Lookup and uniqueness use the same expression. Phase 02 must define any additional mailbox normalization and delivery policy. [PostgreSQL collation rules](https://www.postgresql.org/docs/18/collation.html) · [Expression indexes](https://www.postgresql.org/docs/18/indexes-expressional.html)
 
 Deleting a user cascades to its profile, role assignments, and auth token rows. Deleting a role with assignments is restricted. User creation through the account factory requires the seeded `USER` role. That invariant lives in the account creation transaction, so the join table can also represent administrative assignments. Phase 02 must use the factory and keep privileged grant operations behind authorization. See [security.md](security.md).
+
+Changeset `004-auth-sessions` preserves Phase 01 refresh rows as revoked history, then adds rotation constraints. `005-session-order` adjusts the active-session index for listing order. Cleanup removes expired families and their token history together, preserving replay evidence until the absolute session expiry. Token issuance, consumption, rotation, account verification and session revocation acquire the account row lock before rechecking mutable state.
 
 ## Creators and discovery (planned)
 

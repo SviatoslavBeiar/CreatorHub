@@ -17,17 +17,59 @@ services:
       timeout: 3s
       retries: 12
 
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    environment:
+      MP_ALLOWED_HOSTS: localhost,127.0.0.1
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_AGE: 1d
+      MP_MAX_MESSAGES: "200"
+      MP_MAX_MESSAGE_SIZE: "1"
+    ports:
+      - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+
   backend:
     build: ./backend
+    user: ${CREATORHUB_BACKEND_USER:-10001:10001}
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-creatorhub}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-creatorhub}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-mailpit}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      CREATORHUB_SMTP_AUTH: ${CREATORHUB_SMTP_AUTH:-false}
+      CREATORHUB_SMTP_STARTTLS: ${CREATORHUB_SMTP_STARTTLS:-false}
+      CREATORHUB_AUTH_FRONTEND_URL: ${CREATORHUB_AUTH_FRONTEND_URL:-http://127.0.0.1:${FRONTEND_PORT:-3000}}
+      CREATORHUB_AUTH_MAIL_FROM: ${CREATORHUB_AUTH_MAIL_FROM:-noreply@creatorhub.test}
+      CREATORHUB_AUTH_ACCESS_TTL: ${CREATORHUB_AUTH_ACCESS_TTL:-15m}
+      CREATORHUB_AUTH_REFRESH_TTL: ${CREATORHUB_AUTH_REFRESH_TTL:-30d}
+      CREATORHUB_AUTH_VERIFICATION_TTL: ${CREATORHUB_AUTH_VERIFICATION_TTL:-24h}
+      CREATORHUB_AUTH_RESET_TTL: ${CREATORHUB_AUTH_RESET_TTL:-30m}
+      CREATORHUB_AUTH_REPLAY_GRACE: ${CREATORHUB_AUTH_REPLAY_GRACE:-3s}
+      CREATORHUB_AUTH_RATE_CLIENT_PER_MINUTE: ${CREATORHUB_AUTH_RATE_CLIENT_PER_MINUTE:-120}
+      CREATORHUB_AUTH_RATE_IDENTITY_PER_MINUTE: ${CREATORHUB_AUTH_RATE_IDENTITY_PER_MINUTE:-10}
+      CREATORHUB_AUTH_RATE_CAPACITY: ${CREATORHUB_AUTH_RATE_CAPACITY:-12000}
+      CREATORHUB_AUTH_ARGON_MEMORY_KIB: ${CREATORHUB_AUTH_ARGON_MEMORY_KIB:-19456}
+      CREATORHUB_AUTH_ARGON_ITERATIONS: ${CREATORHUB_AUTH_ARGON_ITERATIONS:-2}
+      CREATORHUB_AUTH_PRIVATE_KEY: file:/run/creatorhub-keys/private.pem
+      CREATORHUB_AUTH_PUBLIC_KEY: file:/run/creatorhub-keys/public.pem
+    volumes:
+      - type: bind
+        source: ${AUTH_KEY_DIRECTORY:-./.local/auth-keys}
+        target: /run/creatorhub-keys
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     depends_on:
       postgres:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
 
   frontend:

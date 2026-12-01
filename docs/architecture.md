@@ -11,7 +11,7 @@ flowchart LR
 
 ## Module ownership
 
-Packages under `com.creatorhub` use the names below. Phase 01 implements `user` persistence and `auth` schema. The other business packages describe future boundaries. Health and shared runtime configuration sit outside the business modules.
+Packages under `com.creatorhub` use the names below. Phase 02 implements `user` persistence and `auth` workflows. The other business packages describe future boundaries. Health and shared runtime configuration sit outside the business modules.
 
 | Package | Owns |
 | --- | --- |
@@ -38,8 +38,8 @@ Packages under `com.creatorhub` use the names below. Phase 01 implements `user` 
 
 ## HTTP and runtime
 
-`GET /api/health` is the only public operation and reports process liveness after startup. PostgreSQL has a separate startup probe in Compose. API failures handled by MVC use RFC 9457, and validation responses map errors to field names and safe messages. [OpenAPI](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
+`GET /api/health` reports process liveness. PostgreSQL and Mailpit have separate startup probes in Compose. The authentication module owns the Spring Security filter chain and uses the user module's internal account service rather than its JPA repositories. Known API and security failures use RFC 9457 with stable codes. [OpenAPI](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
 
 Development and test profiles use console output. The production profile uses structured JSON console logs. Datasource credentials come from the environment, and JVM-side auditing and JDBC use UTC instants. [Setup](../README.md)
 
-The frontend separates application setup and routing, page composition, feature queries, UI components and shared HTTP infrastructure. It parses HTTP responses at runtime and keeps error presentation independent of provider messages.
+The frontend separates application setup and routing, page composition, feature queries, UI components and shared HTTP infrastructure. Authentication initializes before protected routes render. The browser holds access tokens in memory, restores sessions through the refresh cookie, and coordinates cookie mutations between tabs using Web Locks where available.

@@ -1,30 +1,29 @@
-# Security
+# Authentication security
 
-Phase 01 enables anonymous `GET /api/health`. Spring Security denies all other requests. The server creates no session and loads no default user, and the database seeds role definitions without creating any accounts. The frontend calls the API through the same origin.
+## Accounts and authority
 
-## Role and account model
+Registration assigns only `USER` and creates a pending account and profile. Verification atomically consumes a single-use token and activates only pending accounts. Login uses Spring Security's AuthenticationManager and returns the same credential error for missing accounts, incorrect passwords, and inactive status. Registration and recovery accept eligible email requests generically. Username conflicts return `409 username_unavailable` because usernames are public identifiers.
 
-| Global role | Intended authority |
-| --- | --- |
-| `USER` | Manage one's account and participate in eligible content and memberships. Assigned by account creation. |
-| `CREATOR` | Manage an owned creator profile, tiers and content when ownership permits. Creator monetization has its own lifecycle. |
-| `MODERATOR` | Review reports and perform explicitly granted moderation actions. |
-| `ADMIN` | Perform explicitly granted administrative operations with audit records. |
-
-Accounts can hold multiple explicit roles. There is no role hierarchy. A creator uses the same user account to subscribe to other creators. Membership and subscriber access come from subscription entitlements. Public registration must grant only `USER`, and elevated grants need authorization and auditing.
-
-Accounts start at `PENDING_VERIFICATION`. Phase 02 will define how accounts transition to `ACTIVE`, `SUSPENDED`, `BANNED`, and `DEACTIVATED` and which transitions invalidate existing sessions. Put authorization on backend use cases and resource access. Evaluate ownership, account state, and subscription entitlements alongside global roles.
+The resource server derives authorities from the current database roles. ADMIN inherits MODERATOR, MODERATOR inherits USER, and CREATOR inherits USER. ADMIN has no implied creator authority. Ownership, monetization, and subscription entitlements remain separate. Session routes resolve the account from the JWT and constrain each query or mutation to its user ID.
 
 ## Credentials and tokens
 
-- Account persistence accepts an encoded password hash. Phase 02 must hash passwords server-side using the selected password encoder and implement parameter upgrades. Format checks protect against accidental misuse and cannot validate how a value was generated.
-- Authentication-token tables store SHA-256 digests of high-entropy secrets as lowercase hex. Scope token lookup to its purpose. Generate secrets with a cryptographically secure random source and deliver them only through the intended channel. Never log raw credentials, digests, tokens, authorization headers, or sensitive identifiers.
-- Single-use token workflows will consume tokens atomically before expiry. Invalidate outstanding verification or reset tokens in the same transaction when changing the email or credentials they are intended to verify.
-- Rotate refresh tokens transactionally and revoke their family on detected reuse. Keep prior revoked digests long enough to identify a replay while a successor remains usable. Decide family lifetime and retention before enabling refresh.
+- New passwords use Argon2id with at least 19 MiB memory, two iterations and parallelism one. The validation policy accepts 12–128 Unicode characters and password-manager passphrases. Recognized legacy BCrypt encodings can be checked with the original 72-byte limit. Use password change or reset to replace a legacy hash.
+- Access tokens use RS256 and the configured issuer and audience. Validation checks the key ID, signature, subject and session UUIDs, issued-at time, and expiration. Default lifetime is 15 minutes. A valid signature still requires an active account and live session at the time of authorization. Revoking a family, changing or resetting a password, or changing the account status takes effect on subsequent requests. Removing a role removes that authority on subsequent requests even if the old JWT still lists it. Requests already authorized may be in flight.
+- Login and refresh issue a 256-bit opaque refresh token. PostgreSQL stores its SHA-256 digest and records the replacement in the same transaction. The 30-day family deadline is absolute. An old token presented during the three-second default overlap returns a conflict with no cookie update. Subsequent replay within a still-live family revokes the family. The transaction commits before the controller emits the authentication error. Replay history persists through the family deadline.
+- Email verification and reset links carry random tokens in the fragment. The client clears the fragment before showing a deliberate confirmation or submission action. The database retains only digests. Issuing another link replaces unused links for the same purpose. Password changes also invalidate outstanding reset tokens and all sessions. Links are valid for 24 hours (verification) and 30 minutes (reset) by default. SMTP runs after commit. Bounded delivery failures leave the resend and recovery routes available.
 
-## HTTP and deployment
+## Browser boundary
 
-- MVC error responses use RFC 9457. Validation errors expose only a field name and a controlled message. Unexpected server errors use a generic detail and an incident reference. Security filter rejections retain HTTP 403. [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)
-- Configure trusted TLS ingress, restrict database and backend networks, and pass credentials from a secret manager or the deployment environment. Use a restricted database runtime role in production and rotate credentials independently of deployments.
-- Before introducing authenticated writes, define browser credential storage and CSRF controls. If cookies carry credentials, enforce Secure, HttpOnly, appropriate SameSite settings, and CSRF protection. Add rate limits on credential and token flows, and record privileged changes in an audit log.
-- Keep future Stripe endpoint signing secrets scoped to their endpoints and environments. Verify event signatures before processing. [Payment design](payments.md)
+`CH-REFRESH` and the CSRF cookie are HttpOnly, host-only, SameSite=Lax, and scoped to `/api/v1/auth`. HTTPS production requires Secure cookies. Explicit dev and test profiles support local HTTP. The frontend obtains a masked CSRF token from `GET /csrf` and sends it in `X-XSRF-TOKEN` on unsafe requests, including login, refresh and logout. If supplied, Origin must equal the configured frontend origin. The application does not grant CORS or use forwarded headers to define trust.
+
+Nginx and Vite use the same-origin `/api` proxy. Nginx serves a restrictive CSP, denies framing, and disables referrers and MIME sniffing. The SPA keeps the access token in memory, coordinates cookie writes with Web Locks when available, and uses single-flight refresh within a tab. An eligible bearer operation gets at most one retry after a 401. A CSRF failure can reinitialize the CSRF cookie and retry the original write once. Browser storage holds only the theme preference. Cross-tab notices carry event names and no credentials. Sign-out clears account-specific query data.
+
+## Operations and threat model
+
+- Persistent development keys are generated locally. Production requires secure key files and an HTTPS frontend origin. The key ID is derived from the public key. Rotate by introducing support for a separate verification key set before a rolling rotation. With the current single-key configuration, a coordinated key replacement invalidates existing access JWTs immediately. Live refresh sessions can acquire tokens signed by the new key.
+- Rate limits are configurable fixed-minute buckets by operation, connection peer, and hashed normalized identity, with a bounded in-memory map. If behind Nginx the peer bucket can be shared by all clients. Use trusted ingress rate limits before running multiple instances or accepting public traffic. Arbitrary client forwarding headers do not determine the bucket. An exceeded limit returns `429` with `Retry-After`.
+- Treat XSS, compromised endpoints, exposed SMTP mailboxes, and signing-key disclosure as trust failures. Same-origin scripts can make authorized requests in a compromised browser even when cookies are HttpOnly. Keep the frontend free of untrusted scripts, enforce TLS, restrict ingress and database access, and use SMTP TLS in production. Mailpit is local-only. Configure secret files and the SMTP sender independently per environment.
+- Security events log the action and outcome without account identifiers, raw credentials, cookies, tokens, or signing keys. No durable mail queue is configured. A process restart can lose pending email, so users can request a new link. A retry of a refresh whose replacement cookie was lost can require a fresh sign-in.
+
+[API contract](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) · [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)

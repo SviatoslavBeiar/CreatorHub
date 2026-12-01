@@ -1,6 +1,10 @@
 spring:
   main:
     banner-mode: 'off'
+  mail:
+    properties:
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
 
 logging:
   structured:
