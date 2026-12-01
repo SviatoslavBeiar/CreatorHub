@@ -66,13 +66,14 @@ class CreatorHubApplicationTest {
         assertThat(baselineTag).isEqualTo("foundation");
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted").query(String.class).list())
                 .containsExactly("001-baseline", "002-user-tables", "002-global-roles", "003-auth-token-tables",
-                        "004-auth-sessions", "005-session-order");
+                        "004-auth-sessions", "005-session-order", "006-authorization");
         assertThat(jdbc.sql("""
                 select table_name from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'
                 """).query(String.class).list()).containsExactlyInAnyOrder(
                 "databasechangelog", "databasechangeloglock", "users", "roles", "user_roles", "user_profiles",
-                "auth_sessions", "refresh_tokens", "email_verification_tokens", "password_reset_tokens");
+                "auth_sessions", "refresh_tokens", "email_verification_tokens", "password_reset_tokens",
+                "account_restrictions", "audit_logs");
         assertThat(jdbc.sql("select name from roles").query(String.class).list())
                 .containsExactlyInAnyOrder("USER", "CREATOR", "MODERATOR", "ADMIN");
         assertThat(jdbc.sql("select count(*) from users").query(Long.class).single()).isZero();

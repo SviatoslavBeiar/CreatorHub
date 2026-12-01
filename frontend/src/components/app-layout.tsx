@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { messageFor } from '@/features/auth/auth-fields';
 import type { Account } from '@/features/auth/auth-api';
+import { canAccessWorkspace } from '@/features/auth/workspace-access';
 import { Button } from './button';
 import { FeedbackMessage } from './feedback-message';
 import { Wordmark } from './public-layout';
@@ -25,7 +26,7 @@ export function Avatar({ name }: { name: string }) {
 }
 
 export function AppLayout({ user }: { user: Account }) {
-  const { store } = useAuth();
+  const { state, store } = useAuth();
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -98,6 +99,20 @@ export function AppLayout({ user }: { user: Account }) {
           <NavLink to="/settings/security">Security settings</NavLink>
           <NavLink to="/settings/sessions">Active sessions</NavLink>
         </nav>
+        {canAccessWorkspace(state, 'admin') && (
+          <nav aria-label="Administration navigation">
+            <NavLink to="/admin" end>
+              Administration
+            </NavLink>
+            <NavLink to="/admin/users">User management</NavLink>
+            <NavLink to="/admin/audit-logs">Audit logs</NavLink>
+          </nav>
+        )}
+        {canAccessWorkspace(state, 'moderation') && (
+          <nav aria-label="Moderation navigation">
+            <NavLink to="/moderation">Account moderation</NavLink>
+          </nav>
+        )}
       </aside>
       <main className="app-main" id="main-content">
         <Outlet />

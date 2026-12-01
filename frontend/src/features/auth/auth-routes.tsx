@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Navigate, Outlet } from 'react-router';
 
 import { AppLayout } from '@/components/app-layout';
@@ -26,7 +27,26 @@ function AuthenticationStatus() {
 }
 
 export function ProtectedRoutes() {
-  const { state } = useAuth();
+  const { state, store } = useAuth();
+  const userId = state.status === 'authenticated' ? state.user.id : undefined;
+
+  useEffect(() => {
+    if (!userId) return;
+    const recheck = () => {
+      if (document.visibilityState === 'visible') {
+        void store.reconcile().catch(() => undefined);
+      }
+    };
+    const interval = window.setInterval(recheck, 30_000);
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [store, userId]);
+
   if (state.status === 'authenticated')
     return <AppLayout key={state.user.id} user={state.user} />;
   if (state.status === 'guest') return <Navigate to="/login" replace />;

@@ -90,8 +90,8 @@ class SessionRepository {
         return updated == 1;
     }
 
-    void revokeAll(UUID userId, Instant now) {
-        jdbc.sql("update auth_sessions set revoked_at = :now where user_id = :user and " + ACTIVE)
+    int revokeAll(UUID userId, Instant now) {
+        return jdbc.sql("update auth_sessions set revoked_at = :now where user_id = :user and " + ACTIVE)
                 .param("user", userId).param("now", utc(now)).update();
     }
 

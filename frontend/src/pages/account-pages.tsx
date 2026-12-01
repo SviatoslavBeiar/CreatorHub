@@ -79,6 +79,7 @@ export function DashboardPage() {
           </Link>
         </div>
       </section>
+      <p className="muted">Creator discovery and memberships are planned.</p>
     </div>
   );
 }

@@ -13,8 +13,12 @@ import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 class JpaAuditingConfiguration {
 
     @Bean
-    DateTimeProvider utcDateTimeProvider() {
-        Clock clock = Clock.systemUTC();
+    Clock systemClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    DateTimeProvider utcDateTimeProvider(Clock clock) {
         return () -> Optional.of(clock.instant());
     }
 }

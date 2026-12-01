@@ -1,6 +1,6 @@
 # CreatorHub
 
-CreatorHub is a React and Spring Boot application for a creator membership platform. Phase 02 adds registration, email verification, sign-in, session management, and password recovery. PostgreSQL 18 and Liquibase own persistence.
+CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, authentication and session management, plus role-based administration, account moderation and audit history. PostgreSQL 18 and Liquibase own persistence.
 
 ## Start with Docker Compose
 
@@ -41,6 +41,18 @@ Prerequisites are a Java 25 JDK, Node.js 26 with npm, and a Docker engine for Po
 
 Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mounted RSA keys, and a real SMTP relay. Configure `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, credentials, and the SMTP TLS settings in `.env.example` through the deployment environment. Mailpit is for local development. Integration tests select `test` and obtain their database configuration from Testcontainers.
 
+## Initialize the first administrator
+
+Sign up, verify the intended account with Mailpit, and sign in. In the browser's Network panel, find `user.id` in the response to `POST /api/v1/auth/login`. From the repository root, run the following command and replace `ACCOUNT_UUID` with that verified account's UUID.
+
+```sh
+docker compose --env-file .local/runtime.env -p creatorhub-runtime run --rm --no-deps -e SPRING_PROFILES_ACTIVE=dev,admin-bootstrap backend --creatorhub.bootstrap.user-id=ACCOUNT_UUID
+```
+
+In IntelliJ IDEA, duplicate the backend run configuration, use the same local database and key environment, set `SPRING_PROFILES_ACTIVE=dev,admin-bootstrap`, and pass `--creatorhub.bootstrap.user-id=ACCOUNT_UUID` as a program argument. Run this configuration once. For production use `prod,admin-bootstrap` with the production configuration. The command exits when finished and requires a fresh sign-in to use the administrator role. It refuses to run again after successful setup.
+
+Open [administration](http://127.0.0.1:3000/admin), [user management](http://127.0.0.1:3000/admin/users), and the [audit log](http://127.0.0.1:3000/admin/audit-logs) as an administrator. [Account moderation](http://127.0.0.1:3000/moderation) is available to moderators and administrators. To verify the workflow manually, use a separate ordinary account, suspend it from administration, confirm its prior session is rejected, restore it, sign in again, and inspect both audit events. [Authorization contract](docs/authorization-contract.md)
+
 ## Run checks
 
 ```sh
@@ -60,17 +72,20 @@ npm run format:check
 npm run build
 ```
 
-For browser tests, use a separate Compose project and an ignored `.local/e2e.env` with its own PostgreSQL password and ports. Use `FRONTEND_PORT=3300`, `BACKEND_PORT=8380`, `POSTGRES_PORT=55432`, `MAILPIT_WEB_PORT=8325`, and `MAILPIT_SMTP_PORT=1125`. The tests create accounts with unique addresses in that project's database.
+For browser tests, use a fresh, separate Compose project and an ignored `.local/e2e.env` with its own PostgreSQL password and ports. Use `FRONTEND_PORT=3300`, `BACKEND_PORT=8380`, `POSTGRES_PORT=55432`, `MAILPIT_WEB_PORT=8325`, and `MAILPIT_SMTP_PORT=1125`. The tests create unique accounts and invoke the bootstrap command only against the named isolated test project. Choose a new project name with the `creatorhub-e2e-` prefix for each full run.
 
 ```sh
-docker compose --env-file .local/e2e.env -p creatorhub-e2e up -d --build --wait
+docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac up -d --build --wait
+export CREATORHUB_E2E_BOOTSTRAP_PROJECT=creatorhub-e2e-rbac
 cd e2e
 npm ci
 npx playwright install chromium
 npm test
+cd ..
+docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac down
 ```
 
-To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The test target can be switched with `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`.
+In PowerShell, use `$env:CREATORHUB_E2E_BOOTSTRAP_PROJECT='creatorhub-e2e-rbac'`. To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The authentication-only suite can target alternate endpoints using `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`. The authorization journey requires the isolated loopback ports above.
 
 ## Design and roadmap
 

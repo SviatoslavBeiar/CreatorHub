@@ -4,7 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -12,6 +12,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -31,17 +32,19 @@ import java.util.Set;
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
-@EnableConfigurationProperties(AuthSettings.class)
 public class SecurityConfiguration {
     private static final String AUTH = "/api/v1/auth";
+    private static final String ADMIN = "/api/v1/admin";
+    private static final String MODERATION = "/api/v1/moderation";
     private static final Set<String> SAFE = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
     @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder decoder, AccessIdentity identity,
                                             AuthSettings settings, ObjectMapper json) throws Exception {
         var csrf = new CookieCsrfTokenRepository();
-        csrf.setCookieName("CH-XSRF");
-        csrf.setCookieCustomizer(cookie -> cookie.path(AUTH).httpOnly(true)
+        csrf.setCookieName("CH-API-XSRF");
+        csrf.setCookieCustomizer(cookie -> cookie.path("/api").httpOnly(true)
                 .sameSite("Lax").secure(settings.secureCookies()));
 
         var entryPoint = (org.springframework.security.web.AuthenticationEntryPoint) (request, response, error) -> {
@@ -59,7 +62,16 @@ public class SecurityConfiguration {
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(AbstractHttpConfigurer::disable)
-                .csrf(config -> config.csrfTokenRepository(csrf))
+                .csrf(config -> config.csrfTokenRepository(csrf)
+                        .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
+                            @Override
+                            public <F extends CsrfFilter> F postProcess(F filter) {
+                                // The resource-server default skips CSRF when a bearer header is present.
+                                // Keep the SPA's double-submit requirement for every unsafe request.
+                                filter.setRequireCsrfProtectionMatcher(CsrfFilter.DEFAULT_CSRF_MATCHER);
+                                return filter;
+                            }
+                        }))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -79,6 +91,13 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, AUTH + "/me", AUTH + "/sessions").authenticated()
                         .requestMatchers(HttpMethod.DELETE, AUTH + "/sessions/*").authenticated()
                         .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
+                        .requestMatchers(HttpMethod.GET, ADMIN + "/overview", ADMIN + "/users", ADMIN + "/users/*",
+                                ADMIN + "/users/*/roles", ADMIN + "/audit-logs").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, ADMIN + "/users/*/roles").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, ADMIN + "/users/*/suspend", ADMIN + "/users/*/ban",
+                                ADMIN + "/users/*/restore").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, MODERATION + "/users", MODERATION + "/users/*").hasRole("MODERATOR")
+                        .requestMatchers(HttpMethod.POST, MODERATION + "/users/*/suspend").hasRole("MODERATOR")
                         .anyRequest().denyAll())
                 .build();
     }

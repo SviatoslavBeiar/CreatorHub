@@ -1,5 +1,6 @@
 package com.creatorhub.user.repository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,4 +22,18 @@ public interface UserRepository extends JpaRepository<UserAccount, UUID> {
             where lower(username) = lower(cast(:username as varchar) collate pg_catalog."C")
             """, nativeQuery = true)
     Optional<UserAccount> findByUsername(@Param("username") String username);
+
+    @Query(value = """
+            select count(*) from user_roles ur
+            join roles r on r.id = ur.role_id
+            join users u on u.id = ur.user_id
+            where r.name = 'ADMIN' and
+                (u.status = 'ACTIVE' or (u.status = 'SUSPENDED' and u.suspended_until <= :now))
+            """, nativeQuery = true)
+    long countUsableAdmins(@Param("now") Instant now);
+
+    @Query(value = """
+            select exists(select 1 from user_roles ur join roles r on r.id = ur.role_id where r.name = 'ADMIN')
+            """, nativeQuery = true)
+    boolean hasAnyAdmin();
 }

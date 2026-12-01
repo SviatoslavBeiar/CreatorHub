@@ -1,6 +1,6 @@
 # Phase 02 authentication contract
 
-All operations use the same-origin prefix `/api/v1/auth`. JSON requests use `Content-Type: application/json`. Every unsafe operation requires `X-XSRF-TOKEN` from `GET /csrf`, which returns `{ "token": "..." }` and sets a host-only HttpOnly CSRF cookie. Browser authorization uses an in-memory bearer access token, while the host-only HttpOnly `CH-REFRESH` cookie is scoped to the auth prefix. Cookies are Secure in production and SameSite=Lax. The application rejects credentialed cross-origin use.
+All operations use the same-origin prefix `/api/v1/auth`. JSON requests use `Content-Type: application/json`. Every unsafe operation requires `X-XSRF-TOKEN` from `GET /csrf`, which returns `{ "token": "..." }` and sets the host-only HttpOnly `CH-API-XSRF` cookie scoped to `/api`. Browser authorization uses an in-memory bearer access token, while the host-only HttpOnly `CH-REFRESH` cookie is scoped to the auth prefix. Cookies are Secure in production and SameSite=Lax. The application rejects credentialed cross-origin use.
 
 | Method and path | Request | Success |
 | --- | --- | --- |

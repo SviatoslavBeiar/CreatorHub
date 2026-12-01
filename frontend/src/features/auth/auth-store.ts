@@ -2,11 +2,16 @@ import { ApiError } from '@/shared/api/problem-details';
 
 import * as api from './auth-api';
 import type { Account, Credentials, NewPassword, SignedIn } from './auth-api';
+import type { Workspace } from './workspace-access';
 
 export type AuthState =
   | { status: 'loading' | 'unavailable' }
   | { status: 'guest'; notice?: string }
-  | { status: 'authenticated'; user: Account };
+  | {
+      status: 'authenticated';
+      user: Account;
+      deniedWorkspaces?: readonly Workspace[];
+    };
 
 function isSessionRejection(error: unknown): error is ApiError {
   return (
@@ -18,11 +23,19 @@ function isSessionRejection(error: unknown): error is ApiError {
 
 const sessionExpired = 'Your session expired. Sign in again.';
 
+function sameRoles(left: Account, right: Account) {
+  return (
+    left.roles.length === right.roles.length &&
+    left.roles.every((role) => right.roles.includes(role))
+  );
+}
+
 export function createAuthStore(clearCache: () => void) {
   let state: AuthState = { status: 'loading' };
   let accessToken: string | undefined;
   let epoch = 0;
   let refreshInFlight: Promise<void> | undefined;
+  let reconcileInFlight: Promise<Account> | undefined;
   let initialized = false;
   let channel: BroadcastChannel | undefined;
   const listeners = new Set<() => void>();
@@ -35,20 +48,35 @@ export function createAuthStore(clearCache: () => void) {
   function invalidate(next: AuthState = { status: 'guest' }) {
     epoch++;
     accessToken = undefined;
+    reconcileInFlight = undefined;
     clearCache();
     publish(next);
   }
 
   function accept(result: SignedIn, newSession: boolean) {
-    if (
-      newSession ||
-      (state.status === 'authenticated' && state.user.id !== result.user.id)
-    ) {
+    const previous = state.status === 'authenticated' ? state : undefined;
+    if (newSession || (previous && previous.user.id !== result.user.id)) {
       epoch++;
       clearCache();
     }
     accessToken = result.accessToken;
-    publish({ status: 'authenticated', user: result.user });
+    updateAccount(result.user, newSession);
+  }
+
+  function updateAccount(user: Account, newSession = false) {
+    const previous = state.status === 'authenticated' ? state : undefined;
+    const sameAccount = previous?.user.id === user.id;
+    const sameAssignments = sameAccount && sameRoles(previous.user, user);
+    if (sameAccount && !sameAssignments) {
+      epoch++;
+      clearCache();
+    }
+    publish({
+      status: 'authenticated',
+      user,
+      deniedWorkspaces:
+        sameAssignments && !newSession ? previous.deniedWorkspaces : undefined,
+    });
   }
 
   function renew(): Promise<void> {
@@ -119,7 +147,8 @@ export function createAuthStore(clearCache: () => void) {
       if (epoch !== started) throw new ApiError(401);
       return result;
     } catch (error) {
-      if (!isSessionRejection(error) || epoch !== started) throw error;
+      if (epoch !== started) throw new ApiError(401);
+      if (!isSessionRejection(error)) throw error;
       if (accessToken === usedToken) await renew();
       if (epoch !== started || !accessToken) throw error;
       try {
@@ -127,12 +156,47 @@ export function createAuthStore(clearCache: () => void) {
         if (epoch !== started) throw new ApiError(401);
         return result;
       } catch (retryError) {
-        if (isSessionRejection(retryError) && epoch === started) {
+        if (epoch !== started) throw new ApiError(401);
+        if (isSessionRejection(retryError)) {
           invalidate({ status: 'guest', notice: sessionExpired });
         }
         throw retryError;
       }
     }
+  }
+
+  function reconcile(): Promise<Account> {
+    if (reconcileInFlight) return reconcileInFlight;
+    const started = epoch;
+    const pending = authorized(api.me)
+      .then((account) => {
+        if (
+          epoch !== started ||
+          state.status !== 'authenticated' ||
+          state.user.id !== account.id
+        ) {
+          throw new ApiError(401);
+        }
+        updateAccount(account);
+        return account;
+      })
+      .finally(() => {
+        if (reconcileInFlight === pending) reconcileInFlight = undefined;
+      });
+    reconcileInFlight = pending;
+    return pending;
+  }
+
+  function denyWorkspace(workspace: Workspace) {
+    if (
+      state.status !== 'authenticated' ||
+      state.deniedWorkspaces?.includes(workspace)
+    ) {
+      return;
+    }
+    const deniedWorkspaces = [...(state.deniedWorkspaces ?? []), workspace];
+    publish({ ...state, deniedWorkspaces });
+    clearCache();
   }
 
   function completeSignOut(notice?: string) {
@@ -150,6 +214,9 @@ export function createAuthStore(clearCache: () => void) {
     snapshot: () => state,
     initialize,
     restore,
+    authorized,
+    reconcile,
+    denyWorkspace,
     clearLocalSession: completeSignOut,
     async signIn(credentials: Credentials) {
       const started = epoch;

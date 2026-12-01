@@ -11,7 +11,7 @@ flowchart LR
 
 ## Module ownership
 
-Packages under `com.creatorhub` use the names below. Phase 02 implements `user` persistence and `auth` workflows. The other business packages describe future boundaries. Health and shared runtime configuration sit outside the business modules.
+Packages under `com.creatorhub` use the names below. The implemented modules are `user`, `auth`, `admin`, and the account workflows in `moderation`. Health and shared runtime configuration sit outside the business modules.
 
 | Package | Owns |
 | --- | --- |
@@ -26,14 +26,15 @@ Packages under `com.creatorhub` use the names below. Phase 02 implements `user` 
 | `community` | Comments, reactions and bookmarks. Enforces the post's access policy. |
 | `notification` | Delivery preferences, notifications and dispatch. |
 | `analytics` | Derived metrics from approved module data. |
-| `moderation` | Reports, case review, and enforcement through the responsible module. |
-| `admin` | Privileged workflows and audit records. |
+| `moderation` | Account moderation HTTP operations through the administration facade. Reports and content cases are planned. |
+| `admin` | Role replacement, restriction workflows, administrative read models, first-administrator bootstrap and audit records. |
 
 ## Boundaries
 
 - Organize code within a feature by responsibility when it has a concrete implementation. Controllers use DTOs. Application services own transactions and decisions, and repositories and entities stay internal to their feature.
 - Cross-module calls use a narrow API with UUIDs or immutable values. Keep JPA associations inside one module. A cross-module database foreign key protects integrity without introducing a JPA association across modules.
 - ArchUnit checks dependency cycles, persistence isolation and HTTP-layer rules. Shared infrastructure depends on neither domain entities nor business packages.
+- Administration calls the owning modules to change roles and status or to revoke sessions. Administrative list and detail queries use read-only projections over account data. The account row lock orders those changes with authentication writes. A transaction-scoped PostgreSQL advisory lock serializes the small set of commands that affect administrator availability. [Authorization contract](authorization-contract.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime
@@ -42,4 +43,4 @@ Packages under `com.creatorhub` use the names below. Phase 02 implements `user` 
 
 Development and test profiles use console output. The production profile uses structured JSON console logs. Datasource credentials come from the environment, and JVM-side auditing and JDBC use UTC instants. [Setup](../README.md)
 
-The frontend separates application setup and routing, page composition, feature queries, UI components and shared HTTP infrastructure. Authentication initializes before protected routes render. The browser holds access tokens in memory, restores sessions through the refresh cookie, and coordinates cookie mutations between tabs using Web Locks where available.
+The frontend separates application setup and routing, page composition, feature queries, UI components and shared HTTP infrastructure. Authentication initializes before protected routes render. The browser holds access tokens in memory, restores sessions through the refresh cookie, and coordinates cookie mutations between tabs using Web Locks where available. Workspace routes verify current account roles before rendering protected data and discard restricted query state when access is lost. Spring Security and service checks enforce the boundary independently of navigation.

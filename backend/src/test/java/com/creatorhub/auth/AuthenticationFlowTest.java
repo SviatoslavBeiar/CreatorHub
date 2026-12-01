@@ -420,7 +420,8 @@ class AuthenticationFlowTest {
 
     private Browser browser() throws Exception {
         MvcResult result = mvc.perform(get(API + "/csrf")).andExpect(status().isOk()).andReturn();
-        return new Browser(response(result).path("token").asString(), cookie(result, "CH-XSRF"));
+        assertThat(result.getResponse().getHeader(SET_COOKIE)).contains("CH-API-XSRF=", "Path=/api;", "HttpOnly", "Secure");
+        return new Browser(response(result).path("token").asString(), cookie(result, "CH-API-XSRF"));
     }
 
     private Grant login(Browser browser, String email, String password) throws Exception {
