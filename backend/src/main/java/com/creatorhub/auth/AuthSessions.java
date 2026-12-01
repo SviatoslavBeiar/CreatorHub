@@ -17,6 +17,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -143,6 +144,12 @@ public class AuthSessions {
 
     void revokeAllLocked(UUID userId, Instant now) {
         sessions.revokeAll(userId, now);
+    }
+
+    /** Revokes live sessions atomically with an administrative action under the owning account lock. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long revokeForAccount(UUID userId, Instant now) {
+        return sessions.revokeAll(userId, now);
     }
 
     List<AuthResponses.Session> list(UUID userId, UUID current) {

@@ -1,4 +1,4 @@
 /**
- * Owns content reports, review and enforcement actions.
+ * Owns the restricted account moderation HTTP workspace and future content moderation policies.
  */
 package com.creatorhub.moderation;

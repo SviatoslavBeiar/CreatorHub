@@ -2,6 +2,7 @@ package com.creatorhub.user.entity;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -53,6 +54,9 @@ public class UserAccount {
     @Column(nullable = false, length = 32)
     private UserStatus status;
 
+    @Column(name = "suspended_until")
+    private Instant suspendedUntil;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -61,7 +65,7 @@ public class UserAccount {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    @OneToMany(mappedBy = "user", cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @OneToMany(mappedBy = "user", cascade = {CascadeType.PERSIST, CascadeType.MERGE}, orphanRemoval = true)
     private List<UserRole> roleAssignments = new ArrayList<>();
 
     protected UserAccount() {}
@@ -123,6 +127,30 @@ public class UserAccount {
 
     public Set<GlobalRole> getRoles() {
         return roleAssignments.stream().map(UserRole::roleName).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public void replaceRoles(Collection<Role> roles) {
+        Set<GlobalRole> assigned = roles.stream().map(Role::getName).collect(Collectors.toUnmodifiableSet());
+        if (!assigned.contains(GlobalRole.USER)) {
+            throw new IllegalArgumentException("The USER role is mandatory.");
+        }
+        roleAssignments.removeIf(role -> !assigned.contains(role.roleName()));
+        roles.forEach(this::grantRole);
+    }
+
+    public UserStatus effectiveStatus(Instant now) {
+        return status == UserStatus.SUSPENDED && suspendedUntil != null && !now.isBefore(suspendedUntil)
+                ? UserStatus.ACTIVE : status;
+    }
+
+    public void setRestrictionStatus(UserStatus next, Instant endsAt) {
+        if ((next != UserStatus.ACTIVE && next != UserStatus.BANNED && next != UserStatus.SUSPENDED)
+                || (next == UserStatus.SUSPENDED) != (endsAt != null)
+                || status == UserStatus.PENDING_VERIFICATION || status == UserStatus.DEACTIVATED) {
+            throw new IllegalArgumentException("Invalid restriction status.");
+        }
+        status = next;
+        suspendedUntil = endsAt;
     }
 
     public UUID getId() {

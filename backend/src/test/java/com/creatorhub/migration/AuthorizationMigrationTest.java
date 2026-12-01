@@ -1,0 +1,169 @@
+package com.creatorhub.migration;
+
+import liquibase.Contexts;
+import liquibase.LabelExpression;
+import liquibase.Liquibase;
+import liquibase.database.jvm.JdbcConnection;
+import liquibase.resource.ClassLoaderResourceAccessor;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@Testcontainers
+class AuthorizationMigrationTest {
+
+    @Container
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-bookworm");
+
+    private static final String CHANGELOG = "db/changelog/db.changelog-master.yaml";
+    private static final String FIXTURE_DIGEST = "{test}fixture-digest-unused-for-authentication";
+    private static final UUID ACTIVE_USER = UUID.randomUUID();
+    private static final UUID LEGACY_SUSPENDED_USER = UUID.randomUUID();
+    private static final UUID ACTIVE_SESSION = UUID.randomUUID();
+    private static final UUID ACTIVE_REFRESH_TOKEN = UUID.randomUUID();
+
+    private static JdbcClient jdbc;
+
+    @BeforeAll
+    static void upgradePopulatedPhaseTwoDatabase() throws Exception {
+        var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        jdbc = JdbcClient.create(source);
+
+        try (var connection = source.getConnection();
+             var resources = new ClassLoaderResourceAccessor();
+             var liquibase = new Liquibase(CHANGELOG, resources, new JdbcConnection(connection))) {
+            liquibase.update(6, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            JdbcClient phaseTwo = JdbcClient.create(new SingleConnectionDataSource(connection, true));
+
+            assertThat(phaseTwo.sql("select id from databasechangelog order by orderexecuted").query(String.class).list())
+                    .containsExactly("001-baseline", "002-user-tables", "002-global-roles", "003-auth-token-tables",
+                            "004-auth-sessions", "005-session-order");
+            assertThat(phaseTwo.sql("select to_regclass('account_restrictions') is null").query(Boolean.class).single())
+                    .isTrue();
+
+            insertAccount(phaseTwo, ACTIVE_USER, "migration_active", "ACTIVE");
+            insertAccount(phaseTwo, LEGACY_SUSPENDED_USER, "migration_suspended", "SUSPENDED");
+            phaseTwo.sql("""
+                    insert into user_roles (user_id, role_id)
+                    select ?, id from roles where name in ('USER', 'MODERATOR')
+                    """).param(ACTIVE_USER).update();
+            phaseTwo.sql("insert into user_profiles (user_id, display_name) values (?, 'Migration fixture')")
+                    .param(ACTIVE_USER).update();
+            phaseTwo.sql("""
+                    insert into auth_sessions (id, user_id, family_id, created_at, expires_at, last_activity_at)
+                    values (?, ?, ?, current_timestamp, current_timestamp + interval '1 day', current_timestamp)
+                    """).params(ACTIVE_SESSION, ACTIVE_USER, ACTIVE_SESSION).update();
+            phaseTwo.sql("""
+                    insert into refresh_tokens (id, user_id, family_id, token_hash, expires_at)
+                    values (?, ?, ?, repeat('a', 64), current_timestamp + interval '1 day')
+                    """).params(ACTIVE_REFRESH_TOKEN, ACTIVE_USER, ACTIVE_SESSION).update();
+
+            liquibase.update(new Contexts(), new LabelExpression());
+        }
+    }
+
+    @Test
+    void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
+        assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
+                .query(String.class).single()).isEqualTo("006-authorization");
+        assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
+                .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
+        assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
+                .param(LEGACY_SUSPENDED_USER).query(String.class).single()).isEqualTo("SUSPENDED");
+        assertThat(jdbc.sql("""
+                select r.name from roles r join user_roles ur on ur.role_id = r.id where ur.user_id = ?
+                """).param(ACTIVE_USER).query(String.class).list()).containsExactlyInAnyOrder("USER", "MODERATOR");
+        assertThat(jdbc.sql("select display_name from user_profiles where user_id = ?")
+                .param(ACTIVE_USER).query(String.class).single()).isEqualTo("Migration fixture");
+        assertThat(jdbc.sql("""
+                select exists (
+                    select 1 from auth_sessions s join refresh_tokens t using (user_id, family_id)
+                    where s.id = ? and t.id = ? and s.revoked_at is null and t.revoked_at is null
+                )
+                """).params(ACTIVE_SESSION, ACTIVE_REFRESH_TOKEN).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void requiresAConsistentRestrictionAndRetainsClosedHistory() {
+        UUID actor = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+        insertAccount(jdbc, actor, "migration_actor", "ACTIVE");
+        insertAccount(jdbc, target, "migration_target", "ACTIVE");
+
+        assertThatThrownBy(() -> jdbc.sql("update users set suspended_until = current_timestamp where id = ?")
+                .param(target).update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_users_suspended_until");
+        assertThatThrownBy(() -> jdbc.sql("""
+                insert into account_restrictions (user_id, created_by, restriction_type, reason)
+                values (?, ?, 'SUSPENSION', 'Missing expiration')
+                """).params(target, actor).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_restrictions_type_expiry");
+        UUID restriction = jdbc.sql("""
+                insert into account_restrictions (user_id, created_by, restriction_type, reason, expires_at)
+                values (?, ?, 'SUSPENSION', 'Initial suspension', current_timestamp + interval '1 day') returning id
+                """).params(target, actor).query(UUID.class).single();
+        assertThatThrownBy(() -> insertBan(target, actor))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ux_account_restrictions_unclosed_user");
+        assertThatThrownBy(() -> jdbc.sql("update account_restrictions set revoked_at = current_timestamp where id = ?")
+                .param(restriction).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_restrictions_revocation");
+        jdbc.sql("update account_restrictions set revoked_at = current_timestamp, revoked_by = ? where id = ?")
+                .params(actor, restriction).update();
+        insertBan(target, actor);
+
+        assertThat(jdbc.sql("select restriction_type from account_restrictions where user_id = ?")
+                .param(target).query(String.class).list()).containsExactlyInAnyOrder("SUSPENSION", "BAN");
+        assertThatThrownBy(() -> jdbc.sql("delete from users where id = ?").param(target).update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("fk_account_restrictions_user");
+    }
+
+    @Test
+    void guardsAuditActorAndMetadataAndPermitsOnlyOneBootstrap() {
+        UUID target = UUID.randomUUID();
+        insertAccount(jdbc, target, "migration_admin", "ACTIVE");
+
+        assertThatThrownBy(() -> insertAudit("USER_BANNED", target, "{}"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_audit_logs_action_actor");
+        assertThatThrownBy(() -> insertAudit("ADMIN_BOOTSTRAPPED", target, "[]"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_audit_logs_metadata");
+        insertAudit("ADMIN_BOOTSTRAPPED", target, "{}");
+        assertThatThrownBy(() -> insertAudit("ADMIN_BOOTSTRAPPED", target, "{}"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ux_audit_logs_bootstrap");
+        assertThatThrownBy(() -> jdbc.sql("delete from users where id = ?").param(target).update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("fk_audit_logs_target");
+    }
+
+    private static void insertAccount(JdbcClient client, UUID id, String username, String status) {
+        client.sql("insert into users (id, email, username, password_hash, status) values (?, ?, ?, ?, ?)")
+                .params(id, username + "@example.test", username, FIXTURE_DIGEST, status).update();
+    }
+
+    private static void insertBan(UUID target, UUID actor) {
+        jdbc.sql("""
+                insert into account_restrictions (user_id, created_by, restriction_type, reason)
+                values (?, ?, 'BAN', 'Subsequent ban')
+                """).params(target, actor).update();
+    }
+
+    private static void insertAudit(String action, UUID target, String metadata) {
+        jdbc.sql("""
+                insert into audit_logs (action, target_type, target_id, metadata)
+                values (?, 'USER', ?, cast(? as jsonb))
+                """).params(action, target, metadata).update();
+    }
+}

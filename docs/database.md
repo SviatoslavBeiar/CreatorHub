@@ -1,6 +1,6 @@
 # PostgreSQL schema
 
-Phase 02 deploys eight application tables in `public` for accounts, roles, profiles, and authentication records. The remaining sections specify the target relational design. Their tables, constraints, and indexes will be introduced with their modules.
+Phase 03 deploys ten application tables in `public` for accounts, roles, profiles, authentication records, restrictions, and audit history. Sections marked planned describe tables and constraints for later phases.
 
 ## Conventions and migrations
 
@@ -40,6 +40,26 @@ The database checks the basic shape of identifiers and encoded password hashes, 
 Deleting a user cascades to its profile, role assignments, and auth token rows. Deleting a role with assignments is restricted. User creation through the account factory requires the seeded `USER` role. That invariant lives in the account creation transaction, so the join table can also represent administrative assignments. Phase 02 must use the factory and keep privileged grant operations behind authorization. See [security.md](security.md).
 
 Changeset `004-auth-sessions` preserves Phase 01 refresh rows as revoked history, then adds rotation constraints. `005-session-order` adjusts the active-session index for listing order. Cleanup removes expired families and their token history together, preserving replay evidence until the absolute session expiry. Token issuance, consumption, rotation, account verification and session revocation acquire the account row lock before rechecking mutable state.
+
+## Authorization and administration (implemented)
+
+`006-authorization` adds nullable `users.suspended_until` and accepts finite timestamps only on suspended rows. A null value preserves the existing behavior for Phase 02 suspended accounts. Effective status reads and administration queries use the same UTC expiration rule. Creation-time and status/time indexes support newest-first directory reads. Substring search supports the initial directory size without a new search extension.
+
+```mermaid
+erDiagram
+    users ||--o{ account_restrictions : restricted_account
+    users ||--o{ account_restrictions : created_by
+    users o|--o{ account_restrictions : revoked_by
+    users ||--o{ audit_logs : subject
+    users o|--o{ audit_logs : actor
+```
+
+| Table | Owner | Columns and access rules |
+| --- | --- | --- |
+| `account_restrictions` | `admin` | `user_id`, `restriction_type`, `reason`, `created_by`, `created_at`, `expires_at`, `revoked_by`, `revoked_at`. A suspension has finite expiry after creation. A ban has no expiry. Revocation timestamp and actor must appear together. A partial unique index allows one unclosed restriction per account. History is indexed by account and creation order. |
+| `audit_logs` | `admin` | `actor_user_id`, `action`, `target_type`, `target_id`, bounded JSONB `metadata`, `created_at`. The optional actor is reserved for the offline bootstrap, with a unique partial index enforcing one event. The current target type is USER. Indexes support newest-first reads and filtering by action, actor and target. |
+
+Subject and actor FKs use RESTRICT to preserve security history. The restriction record, user status, session revocation and audit insert share a transaction. Expired suspensions remain in history and may be closed by a subsequent mutation. Removing security history or its users requires an explicit operational retention decision. Rollback of this migration would delete security history and is unsuitable for a deployed database with events.
 
 ## Creators and discovery (planned)
 
@@ -181,7 +201,6 @@ erDiagram
     comments o|--o{ reports : reported_comment
     reports ||--o{ moderation_actions : actions
     users ||--o{ moderation_actions : performs
-    users o|--o{ audit_logs : actor
     outbox_events {
         uuid id PK
         uuid aggregate_id
@@ -200,7 +219,6 @@ erDiagram
 | `notification_preferences` | `notification` | `user_id`, `kind`, `channel`, `enabled`, `updated_at`. Unique `(user_id, kind, channel)` for recipient-specific preference. |
 | `reports` | `moderation` | `reporter_user_id`, exactly one of `target_user_id`, `target_post_id`, `target_comment_id`, `reason_code`, optional description, status and audit timestamps. Each target has a real FK. Index `(status, created_at, id)` for review and target lookups for repeat reports. |
 | `moderation_actions` | `moderation` | `report_id`, `actor_user_id`, `action`, `reason_code`, `occurred_at`. Index `(report_id, occurred_at, id)`. Changes to a user's status or content visibility go through the owning module. |
-| `audit_logs` | `admin` | Optional `actor_user_id`, `action`, `resource_type`, optional logical `resource_id`, correlation ID, `occurred_at`, optional redacted JSONB context. Index actor/time and resource/time. The logical resource ID preserves history when that resource is gone. |
 | `outbox_events` | Shared database infrastructure, originating module owns each event | `aggregate_type`, `aggregate_id`, `event_type`, `schema_version`, immutable JSONB payload, `created_at`, optional `published_at`, `attempt_count`, optional `next_attempt_at`. Index unpublished work by next-attempt time and ID. Write the event within the owning transaction. Consumers deduplicate by event ID. |
 
-Likes, bookmarks, preferences and recipient-owned notifications cascade with their parents. Soft-delete comments and posts when conversation or moderation history references them. Reports and moderation actions restrict deletion of referenced records. `audit_logs.actor_user_id` uses `SET NULL` on permitted physical erasure, while retained audit data stays pseudonymous. Outbox and audit resource IDs deliberately have no polymorphic FK to business tables. Analytics initially reads approved projections and owns no source-of-truth tables.
+Likes, bookmarks, preferences and recipient-owned notifications cascade with their parents. Soft-delete comments and posts when conversation or moderation history references them. Reports and moderation actions restrict deletion of referenced records. Outbox resource IDs deliberately have no polymorphic FK to business tables. Analytics initially reads approved projections and owns no source-of-truth tables.

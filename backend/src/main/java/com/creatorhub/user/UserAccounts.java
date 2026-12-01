@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
@@ -23,13 +24,15 @@ public class UserAccounts {
     private final RoleRepository roles;
     private final UserProfileRepository profiles;
     private final EntityManager entityManager;
+    private final Clock clock;
 
     public UserAccounts(UserRepository users, RoleRepository roles, UserProfileRepository profiles,
-                        EntityManager entityManager) {
+                        EntityManager entityManager, Clock clock) {
         this.users = users;
         this.roles = roles;
         this.profiles = profiles;
         this.entityManager = entityManager;
+        this.clock = clock;
     }
 
     public Optional<Account> findByEmail(String email) {
@@ -70,15 +73,41 @@ public class UserAccounts {
         users.findById(id).orElseThrow().changePassword(hash);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void replaceRoles(UUID id, Set<GlobalRole> replacement) {
+        var assignment = roles.findByNameIn(replacement);
+        if (assignment.size() != replacement.size()) {
+            throw new IllegalStateException("Global role seeds are incomplete.");
+        }
+        users.findById(id).orElseThrow().replaceRoles(assignment);
+        entityManager.flush();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void setRestrictionStatus(UUID id, UserStatus status, Instant endsAt) {
+        users.findById(id).orElseThrow().setRestrictionStatus(status, endsAt);
+        entityManager.flush();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public long usableAdminCount(Instant now) {
+        return users.countUsableAdmins(now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public boolean hasAnyAdmin() {
+        return users.hasAnyAdmin();
+    }
+
     private Account snapshot(UserAccount entity) {
         String display = profiles.findByUserId(entity.getId()).map(UserProfile::getDisplayName)
                 .orElseGet(entity::getUsername);
         return snapshot(entity, display);
     }
 
-    private static Account snapshot(UserAccount user, String displayName) {
+    private Account snapshot(UserAccount user, String displayName) {
         return new Account(user.getId(), user.getEmail(), user.getUsername(), displayName, user.getPasswordHash(),
-                user.getRoles(), user.getStatus(), user.getCreatedAt());
+                user.getRoles(), user.effectiveStatus(clock.instant()), user.getCreatedAt());
     }
 
     public record Account(UUID id, String email, String username, String displayName, String passwordHash,

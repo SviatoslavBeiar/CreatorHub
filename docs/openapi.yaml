@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.2.0
+  version: 0.3.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -36,7 +36,7 @@ paths:
           description: Initialize browser CSRF protection.
           headers:
             Set-Cookie:
-              description: Sets the HttpOnly host-only CSRF cookie scoped to /api/v1/auth.
+              description: Sets the HttpOnly host-only CH-API-XSRF cookie scoped to /api.
               schema: { type: string }
           content:
             application/json:
@@ -259,13 +259,316 @@ paths:
         '429': { $ref: '#/components/responses/RateLimit' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/overview:
+    get:
+      summary: Get administrative account counts and recent events
+      description: Requires the ADMIN role.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/users:
+    get:
+      summary: List accounts
+      description: Requires the ADMIN role.
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+        - { $ref: '#/components/parameters/UserQuery' }
+        - { $ref: '#/components/parameters/UserStatus' }
+        - { $ref: '#/components/parameters/UserRole' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/users/{userId}:
+    get:
+      summary: Read an account and its restriction history
+      description: Requires the ADMIN role.
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/users/{userId}/roles:
+    get:
+      summary: Read directly assigned roles
+      description: Requires the ADMIN role.
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminRoleSet' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      summary: Replace directly assigned roles
+      description: Requires ADMIN. Preserve USER and the existing CREATOR assignment. Changes revoke target sessions.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminRoleSet' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/users/{userId}/suspend:
+    post:
+      summary: Suspend an active account
+      description: Requires ADMIN. Expiration must be in the future and at most 90 days away.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminSuspension' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/users/{userId}/ban:
+    post:
+      summary: Ban an active or currently suspended account
+      description: Requires ADMIN. A ban has no expiration and revokes target sessions.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReason' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/users/{userId}/restore:
+    post:
+      summary: Restore an eligible restricted account
+      description: Requires ADMIN. Only current restrictions recorded by this API are eligible.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReason' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/admin/audit-logs:
+    get:
+      summary: List append-only administrative audit events
+      description: Requires the ADMIN role.
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+        - { $ref: '#/components/parameters/AuditAction' }
+        - { $ref: '#/components/parameters/ActorId' }
+        - { $ref: '#/components/parameters/TargetId' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/moderation/users:
+    get:
+      summary: List ordinary accounts
+      description: Requires effective MODERATOR authority. Only accounts with the USER assignment are visible.
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+        - { $ref: '#/components/parameters/UserQuery' }
+        - { $ref: '#/components/parameters/UserStatus' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/moderation/users/{userId}:
+    get:
+      summary: Read an ordinary account and its restriction history
+      description: Requires effective MODERATOR authority. Other accounts return 404.
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/moderation/users/{userId}/suspend:
+    post:
+      summary: Suspend an active ordinary account
+      description: Requires effective MODERATOR authority. Expiration must be in the future and at most seven days away.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminSuspension' }
+      responses:
+        '200':
+          description: Operation completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      description: Configurable maximum, 100 by default.
+      schema: { type: integer, minimum: 1, default: 20 }
+    UserQuery:
+      name: query
+      in: query
+      description: Case-insensitive substring in the username or display name.
+      schema: { type: string, maxLength: 100 }
+    UserStatus:
+      name: status
+      in: query
+      description: Filter by effective account status.
+      schema: { $ref: '#/components/schemas/AdminAccountStatus' }
+    UserRole:
+      name: role
+      in: query
+      description: Filter by a directly assigned role.
+      schema: { $ref: '#/components/schemas/GlobalRole' }
+    AuditAction:
+      name: action
+      in: query
+      schema: { $ref: '#/components/schemas/AdminAuditAction' }
+    ActorId:
+      name: actorId
+      in: query
+      schema: { type: string, format: uuid }
+    TargetId:
+      name: targetId
+      in: query
+      schema: { type: string, format: uuid }
+    From:
+      name: from
+      in: query
+      description: Inclusive timestamp.
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      description: Exclusive timestamp.
+      schema: { type: string, format: date-time }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   securitySchemes:
     csrfHeader:
       type: apiKey
       in: header
       name: X-XSRF-TOKEN
-      description: Send the token from GET /api/v1/auth/csrf with its CH-XSRF cookie.
+      description: Send the masked token from GET /api/v1/auth/csrf with its CH-API-XSRF cookie.
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
   responses:
@@ -290,7 +593,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
     Conflict:
-      description: Username unavailable or refresh already in progress.
+      description: A state or invariant conflict, such as a username collision, concurrent refresh or disallowed administrative transition.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -383,6 +686,121 @@ components:
         accessToken: { type: string }
         expiresIn: { type: integer, minimum: 1 }
         user: { $ref: '#/components/schemas/User' }
+    GlobalRole: { type: string, enum: [USER, CREATOR, MODERATOR, ADMIN] }
+    AdminAccountStatus: { type: string, enum: [PENDING_VERIFICATION, ACTIVE, SUSPENDED, BANNED, DEACTIVATED] }
+    AdminAuditAction:
+      type: string
+      enum: [ADMIN_BOOTSTRAPPED, USER_ROLES_UPDATED, USER_SUSPENDED, USER_BANNED, USER_RESTORED, ACCOUNT_RESTRICTION_REVOKED]
+    AdminRoleSet:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          contains: { const: USER }
+          items: { $ref: '#/components/schemas/GlobalRole' }
+    AdminReason:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Trim surrounding whitespace. Provide a reason without control characters or secrets.
+    AdminSuspension:
+      allOf:
+        - { $ref: '#/components/schemas/AdminReason' }
+        - type: object
+          required: [expiresAt]
+          properties:
+            expiresAt: { type: string, format: date-time }
+    AdminUserSummary:
+      allOf:
+        - { $ref: '#/components/schemas/AdminRoleSet' }
+        - type: object
+          required: [id, username, displayName, status, emailVerified, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            username: { type: string }
+            displayName: { type: string }
+            status: { $ref: '#/components/schemas/AdminAccountStatus' }
+            emailVerified: { type: boolean }
+            createdAt: { type: string, format: date-time }
+    AdminUserDetail:
+      allOf:
+        - { $ref: '#/components/schemas/AdminUserSummary' }
+        - type: object
+          required: [restrictions]
+          properties:
+            restrictions:
+              type: array
+              items: { $ref: '#/components/schemas/AdminRestriction' }
+    AdminRestriction:
+      type: object
+      required: [id, type, reason, createdBy, createdAt, state]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [SUSPENSION, BAN] }
+        reason: { type: string }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        revokedBy: { type: [string, 'null'], format: uuid }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        state: { type: string, enum: [ACTIVE, EXPIRED, REVOKED] }
+    AdminAuditEvent:
+      type: object
+      required: [id, action, targetId, createdAt, metadata]
+      properties:
+        id: { type: string, format: uuid }
+        actorId: { type: [string, 'null'], format: uuid }
+        action: { $ref: '#/components/schemas/AdminAuditAction' }
+        targetId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        metadata:
+          type: object
+          description: Bounded activity context such as old and new values, reason and revocation count.
+    AdminOverview:
+      type: object
+      required: [total, active, pendingVerification, restricted, recentActivity]
+      properties:
+        total: { type: integer, minimum: 0 }
+        active: { type: integer, minimum: 0 }
+        pendingVerification: { type: integer, minimum: 0 }
+        restricted: { type: integer, minimum: 0 }
+        recentActivity:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/AdminAuditEvent' }
+    AdminPage:
+      type: object
+      description: Results sorted by createdAt descending, then ID descending for ties.
+      required: [items, page, size, total]
+      properties:
+        items: { type: array }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    AdminUserPage:
+      allOf:
+        - { $ref: '#/components/schemas/AdminPage' }
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminUserSummary' }
+    AdminAuditPage:
+      allOf:
+        - { $ref: '#/components/schemas/AdminPage' }
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminAuditEvent' }
     SessionList:
       type: array
       items:

@@ -1,5 +1,6 @@
 import { requestJson } from '@/shared/api/http-client';
 import { ApiError } from '@/shared/api/problem-details';
+import { isInstant, isRecord } from '@/shared/api/response-values';
 
 const authPath = '/v1/auth';
 
@@ -18,7 +19,8 @@ export interface Registration extends Credentials, NewPassword {
   username: string;
 }
 
-export type GlobalRole = 'USER' | 'CREATOR' | 'MODERATOR' | 'ADMIN';
+export const globalRoles = ['USER', 'CREATOR', 'MODERATOR', 'ADMIN'] as const;
+export type GlobalRole = (typeof globalRoles)[number];
 
 export interface Account {
   id: string;
@@ -47,21 +49,8 @@ export interface ActiveSession {
   device?: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isRole(value: unknown): value is GlobalRole {
-  return (
-    value === 'USER' ||
-    value === 'CREATOR' ||
-    value === 'MODERATOR' ||
-    value === 'ADMIN'
-  );
-}
-
-function isInstant(value: unknown): value is string {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+export function isRole(value: unknown): value is GlobalRole {
+  return globalRoles.some((role) => role === value);
 }
 
 function readAccount(value: unknown): Account {
@@ -157,19 +146,25 @@ async function csrf(): Promise<string> {
   return response.token;
 }
 
-async function write(
+type WriteOptions = {
+  method?: 'POST' | 'PUT' | 'DELETE';
+  payload?: object;
+  token?: string;
+};
+
+function write(path: `/${string}`, options?: WriteOptions) {
+  return writeWithCsrf(`${authPath}${path}`, options);
+}
+
+export async function writeWithCsrf(
   path: `/${string}`,
-  {
-    method = 'POST',
-    payload,
-    token,
-  }: { method?: 'POST' | 'DELETE'; payload?: object; token?: string } = {},
+  { method = 'POST', payload, token }: WriteOptions = {},
 ): Promise<unknown> {
   const send = async () => {
     const headers = new Headers({ 'X-XSRF-TOKEN': await csrf() });
     if (payload) headers.set('Content-Type', 'application/json');
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    return requestJson(`${authPath}${path}`, {
+    return requestJson(path, {
       method,
       headers,
       body: payload ? JSON.stringify(payload) : undefined,
@@ -244,6 +239,14 @@ export async function changePassword(
 
 export async function logoutAll(token: string) {
   await write('/logout-all', { token });
+}
+
+export async function me(token: string): Promise<Account> {
+  return readAccount(
+    await requestJson(`${authPath}/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  );
 }
 
 export async function sessions(
