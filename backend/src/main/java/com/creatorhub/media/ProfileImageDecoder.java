@@ -29,7 +29,7 @@ class ProfileImageDecoder {
     }
 
     ProfileMedia.Prepared decode(ProfileMedia.Purpose purpose, InputStream input, long declaredSize, String declaredType) {
-        int maxBytes = purpose == ProfileMedia.Purpose.USER_AVATAR ? settings.maxAvatarBytes() : settings.maxCoverBytes();
+        int maxBytes = purpose.avatar() ? settings.maxAvatarBytes() : settings.maxCoverBytes();
         if (declaredSize > maxBytes) {
             throw tooLarge();
         }
@@ -89,8 +89,8 @@ class ProfileImageDecoder {
             throw new ApiProblem(HttpStatus.BAD_REQUEST, "image_dimensions_invalid", "The image exceeds the allowed dimensions or pixel count.");
         }
 
-        int maxWidth = purpose == ProfileMedia.Purpose.USER_AVATAR ? 512 : 1920;
-        int maxHeight = purpose == ProfileMedia.Purpose.USER_AVATAR ? 512 : 1080;
+        int maxWidth = purpose.avatar() ? 512 : 1920;
+        int maxHeight = purpose.avatar() ? 512 : 1080;
         double scale = Math.min(1, Math.min((double) maxWidth / width, (double) maxHeight / height));
         int targetWidth = Math.max(1, (int) Math.round(width * scale));
         int targetHeight = Math.max(1, (int) Math.round(height * scale));

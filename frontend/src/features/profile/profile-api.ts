@@ -1,27 +1,21 @@
 import { writeWithCsrf } from '@/features/auth/auth-api';
-import { requestImage, requestJson } from '@/shared/api/http-client';
+import { requestJson } from '@/shared/api/http-client';
+import { readImageUrl } from '@/shared/api/profile-media';
 import { isInstant, isRecord } from '@/shared/api/response-values';
+import { readSocialLinks } from '@/shared/lib/social-links';
 
 import {
   isProfileVisibility,
-  isSocialPlatform,
-  safeSocialUrl,
   type DiscoveryItem,
   type OwnProfile,
   type Profile,
   type ProfileImage,
   type ProfilePatch,
-  type SocialLink,
 } from './profile-model';
 
 const users = '/v1/users';
-const mediaPattern =
-  /^\/api\/v1\/users\/media\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
 function mediaUrl(value: unknown) {
-  return typeof value === 'string' && mediaPattern.test(value)
-    ? value
-    : undefined;
+  return readImageUrl(value, 'users');
 }
 
 function text(value: unknown) {
@@ -44,30 +38,13 @@ function readDiscoveryItem(value: unknown): DiscoveryItem {
   };
 }
 
-function readLinks(value: unknown) {
-  if (!Array.isArray(value))
-    throw new Error('Unexpected social links response.');
-  const links: SocialLink[] = [];
-  for (const link of value) {
-    if (
-      isRecord(link) &&
-      isSocialPlatform(link.platform) &&
-      typeof link.url === 'string'
-    ) {
-      const url = safeSocialUrl(link.url);
-      if (url) links.push({ platform: link.platform, url });
-    }
-  }
-  return links;
-}
-
 function readProfile(value: unknown): Profile {
   if (!isRecord(value)) throw new Error('Unexpected user profile response.');
   return {
     ...readDiscoveryItem(value),
     location: text(value.location),
     coverUrl: mediaUrl(value.coverUrl),
-    socialLinks: readLinks(value.socialLinks),
+    socialLinks: readSocialLinks(value.socialLinks),
   };
 }
 
@@ -176,18 +153,6 @@ export async function uploadImage(
 
 export async function removeImage(token: string, purpose: ProfileImage) {
   await writeWithCsrf(`${users}/me/${purpose}`, { method: 'DELETE', token });
-}
-
-export async function profileImage(
-  url: string,
-  token: string | undefined,
-  signal: AbortSignal,
-) {
-  if (!mediaUrl(url)) throw new Error('Unexpected profile image URL.');
-  return requestImage(`${users}/media/${url.split('/').at(-1)}`, {
-    headers: bearer(token),
-    signal,
-  });
 }
 
 export async function deactivate(token: string, currentPassword: string) {

@@ -4,8 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Avatar } from '@/components/avatar';
 import { useAuth } from '@/features/auth/auth-context';
 
-import { profileImage } from './profile-api';
-import type { ProfileImage } from './profile-model';
+import { profileImage, type ProfileImage } from '@/shared/api/profile-media';
 
 function ImageFallback({
   purpose,
@@ -45,31 +44,32 @@ export function ProfileImageView({
   purpose,
   name,
   decorative = false,
+  context = 'Profile',
 }: {
   url?: string;
   purpose: ProfileImage;
   name: string;
   decorative?: boolean;
+  context?: 'Profile' | 'Creator';
 }) {
   const { state, store } = useAuth();
   const viewer = state.status === 'authenticated' ? state.user.id : undefined;
   const ready = state.status !== 'loading';
+  const creatorImage = url?.startsWith('/api/v1/creators/');
   const image = useQuery({
     queryKey: ['profile-image', viewer, url],
     enabled: ready && Boolean(url),
     gcTime: 0,
-    staleTime: Infinity,
+    staleTime: creatorImage ? 10_000 : Infinity,
+    refetchOnWindowFocus: creatorImage ? 'always' : undefined,
+    refetchOnReconnect: creatorImage ? 'always' : undefined,
     queryFn: ({ signal }) => {
       if (!url) throw new Error('Missing profile image URL.');
       const load = (token?: string) => profileImage(url, token, signal);
       return viewer ? store.authorized(load) : load();
     },
   });
-  const alt = decorative
-    ? ''
-    : purpose === 'avatar'
-      ? 'Profile avatar'
-      : 'Profile cover';
+  const alt = decorative ? '' : `${context} ${purpose}`;
 
   return (
     <span className={`profile-image profile-image-${purpose}`}>

@@ -1,6 +1,6 @@
 # CreatorHub
 
-CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, profile editing and discovery, private image storage, and role-based administration. PostgreSQL 18 and Liquibase own relational persistence.
+CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, personal profiles, creator onboarding and publishing, creator discovery and free following, private image storage, and role-based administration. PostgreSQL 18 and Liquibase own relational persistence.
 
 ## Start with Docker Compose
 
@@ -50,6 +50,10 @@ Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mo
 
 Sign in and open `/settings/profile`. Edit the profile and upload a JPEG or PNG avatar and cover. Open `/profile` and reload to verify persistence. Set the profile to Public in `/settings/privacy`, then open `/u/USERNAME` and search for it at `/discover` in a separate anonymous window. Change visibility to Registered users or Private and repeat the check. For deactivation, use a separate test account in `/settings/account`, confirm with its current password, and verify that it cannot sign back in. [Profile contract](docs/profile-contract.md)
 
+## Verify creator flows manually
+
+Sign in with a verified test account and open `/become-a-creator`. Complete onboarding to create a draft, then edit its text, categories, links and images at `/studio/profile`. Open the private preview at `/studio/preview` and choose Publish creator page. Open `/c/SLUG` in a separate window and find it at `/discover/creators`. Sign in with a separate eligible account to follow the page, then check `/following` and the creator's follower count. Withdraw the page to confirm anonymous reads, search and direct media no longer return it. The same Docker, Java 25 and Vite instructions apply to these endpoints. [Creator contract](docs/creator-contract.md)
+
 ## Initialize the first administrator
 
 Sign up, verify the intended account with Mailpit, and sign in. In the browser's Network panel, find `user.id` in the response to `POST /api/v1/auth/login`. From the repository root, run the following command and replace `ACCOUNT_UUID` with that verified account's UUID.
@@ -95,6 +99,18 @@ docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac down
 ```
 
 In PowerShell, use `$env:CREATORHUB_E2E_BOOTSTRAP_PROJECT='creatorhub-e2e-rbac'`. To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The authentication-only suite can target alternate endpoints using `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`. The authorization and profile journeys require the isolated loopback ports above.
+
+### Compose CI smoke check
+
+From a fresh checkout, run `bash scripts/verify-compose.sh` with Java 25, Docker Compose, OpenSSL and curl available. If the local runtime is already using the default ports, use the following command in Bash.
+
+```sh
+FRONTEND_PORT=3400 BACKEND_PORT=8480 POSTGRES_PORT=56432 \
+MAILPIT_WEB_PORT=8425 MAILPIT_SMTP_PORT=1425 CREATORHUB_MEDIA_PORT=29000 \
+bash scripts/verify-compose.sh
+```
+
+The original CI job generated JWT keys but omitted the credentials file that both SeaweedFS and Spring Boot load. The local runtime already had that file from setup. The smoke script creates its own ignored file, JWT key directory, PostgreSQL password and Compose project on each run. Compose validates the configuration, waits for service health, and checks the frontend, same-origin API, Mailpit and S3 bucket privacy. On failure it prints bounded service logs. It removes its temporary files and disposable project volumes on exit.
 
 ## Design and roadmap
 

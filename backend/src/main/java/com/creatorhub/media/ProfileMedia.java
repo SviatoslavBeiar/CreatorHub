@@ -62,6 +62,10 @@ public class ProfileMedia {
                 and not exists (
                     select 1 from user_profiles p where p.user_id = :owner and (p.avatar_id = m.id or p.cover_id = m.id)
                 )
+                and not exists (
+                    select 1 from creator_profiles c where c.user_id = :owner
+                    and (c.avatar_media_id = m.id or c.cover_media_id = m.id)
+                )
                 returning storage_key
                 """).param("owner", owner).param("id", id).query(String.class).optional()
                 .ifPresent(key -> TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -84,7 +88,22 @@ public class ProfileMedia {
         }
     }
 
-    public enum Purpose { USER_AVATAR, USER_COVER }
+    public enum Purpose {
+        USER_AVATAR(true),
+        USER_COVER(false),
+        CREATOR_AVATAR(true),
+        CREATOR_COVER(false);
+
+        private final boolean avatar;
+
+        Purpose(boolean avatar) {
+            this.avatar = avatar;
+        }
+
+        boolean avatar() {
+            return avatar;
+        }
+    }
 
     public record Prepared(byte[] bytes, int width, int height) {}
 }

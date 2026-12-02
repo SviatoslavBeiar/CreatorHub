@@ -61,6 +61,7 @@ const actionNames: Record<AuditAction, string> = {
   USER_BANNED: 'Account banned',
   USER_RESTORED: 'Account restored',
   USER_DEACTIVATED: 'Account deactivated',
+  CREATOR_ONBOARDED: 'Creator onboarded',
   ACCOUNT_RESTRICTION_REVOKED: 'Restriction revoked',
 };
 
@@ -87,6 +88,14 @@ function AuditMetadata({ event }: { event: AuditEvent }) {
       typeof data.newStatus === 'string' ? data.newStatus : undefined,
     ],
     ['Previous roles', formatRoles(data.previousRoles)],
+    [
+      'Creator ID',
+      typeof data.creatorId === 'string' ? data.creatorId : undefined,
+    ],
+    [
+      'Guidelines version',
+      typeof data.rulesVersion === 'string' ? data.rulesVersion : undefined,
+    ],
     ['New roles', formatRoles(data.newRoles)],
     [
       'Restriction ID',

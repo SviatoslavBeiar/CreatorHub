@@ -1,21 +1,9 @@
+import type { SocialLink } from '@/shared/lib/social-links';
+
 export const visibilities = ['PUBLIC', 'REGISTERED_USERS', 'PRIVATE'] as const;
 export type ProfileVisibility = (typeof visibilities)[number];
 
-export const socialPlatforms = [
-  'WEBSITE',
-  'GITHUB',
-  'INSTAGRAM',
-  'YOUTUBE',
-  'TIKTOK',
-  'TWITCH',
-  'LINKEDIN',
-  'X',
-  'OTHER',
-] as const;
-export type SocialPlatform = (typeof socialPlatforms)[number];
-
-export type SocialLink = { platform: SocialPlatform; url: string };
-export type ProfileImage = 'avatar' | 'cover';
+export type { ProfileImage } from '@/shared/api/profile-media';
 
 export type Profile = {
   username: string;
@@ -55,27 +43,6 @@ export function isProfileVisibility(
   return visibilities.some((item) => item === value);
 }
 
-export function isSocialPlatform(value: unknown): value is SocialPlatform {
-  return socialPlatforms.some((item) => item === value);
-}
-
-export function safeSocialUrl(value: string) {
-  if (value.length > 2048 || !/^https:\/\//i.test(value)) return undefined;
-  try {
-    const url = new URL(value);
-    if (
-      url.protocol === 'https:' &&
-      url.hostname &&
-      !url.username &&
-      !url.password
-    ) {
-      return url.href;
-    }
-  } catch {
-    return undefined;
-  }
-}
-
 export const visibilityText: Record<
   ProfileVisibility,
   { label: string; detail: string }
@@ -92,16 +59,4 @@ export const visibilityText: Record<
     label: 'Private',
     detail: 'Only you can see your profile. It is hidden from people search.',
   },
-};
-
-export const platformNames: Record<SocialPlatform, string> = {
-  WEBSITE: 'Website',
-  GITHUB: 'GitHub',
-  INSTAGRAM: 'Instagram',
-  YOUTUBE: 'YouTube',
-  TIKTOK: 'TikTok',
-  TWITCH: 'Twitch',
-  LINKEDIN: 'LinkedIn',
-  X: 'X',
-  OTHER: 'Other',
 };

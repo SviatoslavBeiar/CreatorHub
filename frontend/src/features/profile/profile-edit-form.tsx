@@ -1,19 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { useBlocker, type Blocker } from 'react-router';
+import { useState } from 'react';
 
 import { Button } from '@/components/button';
-import { ConfirmationDialog } from '@/components/confirmation-dialog';
 import { FeedbackMessage } from '@/components/feedback-message';
+import { SocialLinkFields } from '@/components/social-link-fields';
+import { UnsavedProfileWarning } from '@/components/unsaved-profile-warning';
 import { ApiError } from '@/shared/api/problem-details';
 
 import { profileErrorMessage } from './profile-errors';
-import {
-  isSocialPlatform,
-  platformNames,
-  socialPlatforms,
-  type OwnProfile,
-  type SocialLink,
-} from './profile-model';
+import type { OwnProfile } from './profile-model';
 import { useProfileEditor } from './profile-queries';
 import {
   draftFrom,
@@ -21,103 +15,6 @@ import {
   unchangedDraft,
   type ProfileDraft,
 } from './profile-validation';
-
-function UnsavedChangesDialog({
-  blocker,
-}: {
-  blocker: Extract<Blocker, { state: 'blocked' }>;
-}) {
-  const leaving = useRef(false);
-  return (
-    <ConfirmationDialog
-      title="Discard unsaved profile changes?"
-      description="Your edits will be lost if you leave this page."
-      confirmLabel="Discard changes"
-      action={async () => {
-        leaving.current = true;
-        blocker.proceed();
-      }}
-      dismiss={() => {
-        if (!leaving.current) blocker.reset();
-      }}
-    />
-  );
-}
-
-function SocialLinkFields({
-  links,
-  update,
-  invalid,
-}: {
-  links: SocialLink[];
-  update: (links: SocialLink[]) => void;
-  invalid: boolean;
-}) {
-  function change(index: number, patch: Partial<SocialLink>) {
-    update(
-      links.map((link, position) =>
-        position === index ? { ...link, ...patch } : link,
-      ),
-    );
-  }
-
-  return (
-    <fieldset className="profile-link-editor">
-      <legend>Social links</legend>
-      {links.map((entry, index) => (
-        <div className="profile-link-row" key={index}>
-          <label className="staff-field">
-            Platform {index + 1}
-            <select
-              value={entry.platform}
-              onChange={(event) => {
-                const platform = event.currentTarget.value;
-                if (isSocialPlatform(platform)) change(index, { platform });
-              }}
-            >
-              {socialPlatforms.map((platform) => (
-                <option key={platform} value={platform}>
-                  {platformNames[platform]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="staff-field">
-            URL {index + 1}
-            <input
-              type="url"
-              aria-invalid={invalid}
-              value={entry.url}
-              placeholder="https://example.com"
-              maxLength={2048}
-              onChange={(event) =>
-                change(index, { url: event.currentTarget.value })
-              }
-            />
-          </label>
-          <Button
-            className="button-outline"
-            aria-label={`Remove social link ${index + 1}`}
-            onClick={() =>
-              update(links.filter((_, position) => position !== index))
-            }
-          >
-            Remove
-          </Button>
-        </div>
-      ))}
-      <div>
-        <Button
-          className="button-outline"
-          disabled={links.length >= 8}
-          onClick={() => update([...links, { platform: 'WEBSITE', url: '' }])}
-        >
-          Add social link
-        </Button>
-      </div>
-    </fieldset>
-  );
-}
 
 export function ProfileEditForm({ profile }: { profile: OwnProfile }) {
   const [saved, setSaved] = useState(() => draftFrom(profile));
@@ -127,16 +24,6 @@ export function ProfileEditForm({ profile }: { profile: OwnProfile }) {
   const [feedback, setFeedback] = useState('');
   const edit = useProfileEditor(profile.id);
   const dirty = !unchangedDraft(draft, saved);
-  const blocker = useBlocker(dirty);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
 
   function update<K extends keyof ProfileDraft>(
     name: K,
@@ -287,9 +174,7 @@ export function ProfileEditForm({ profile }: { profile: OwnProfile }) {
         {error && <FeedbackMessage error>{error}</FeedbackMessage>}
         {feedback && <FeedbackMessage>{feedback}</FeedbackMessage>}
       </form>
-      {blocker.state === 'blocked' && (
-        <UnsavedChangesDialog blocker={blocker} />
-      )}
+      <UnsavedProfileWarning dirty={dirty} />
     </section>
   );
 }

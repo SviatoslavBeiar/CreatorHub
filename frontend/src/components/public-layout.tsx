@@ -27,7 +27,10 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           <Wordmark />
           <nav className="site-nav" aria-label="Main navigation">
             <Link className="nav-anchor discovery-nav" to="/discover">
-              Discover
+              People
+            </Link>
+            <Link className="nav-anchor discovery-nav" to="/discover/creators">
+              Creators
             </Link>
             <a className="nav-anchor" href="/#memberships">
               Memberships

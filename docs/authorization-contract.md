@@ -23,6 +23,7 @@ Pending verification, suspended, banned and deactivated accounts cannot authenti
 - Suspension expires at the stored instant. The effective account status becomes ACTIVE without a job, and older sessions remain revoked. A later write may close the historical record. The detail response retains historical entries and distinguishes ACTIVE, EXPIRED and REVOKED.
 - Preserve at least one usable ADMIN after initialization. All admin and moderator mutations and bootstrap take the same PostgreSQL transaction advisory lock, lock the actor and target using the account row, recheck current authority and session, and commit restrictions, role changes, revocations and audit rows together. Phase 02 auth operations retain their account-row lock and never take the admin lock.
 - Voluntary account deactivation takes that same administrator lock before the account row lock and requires current password and an active session. It preserves the last usable administrator and adds `USER_DEACTIVATED` to the audit stream. [Profile contract](profile-contract.md)
+- Creator onboarding takes the same locks and records `CREATOR_ONBOARDED` while granting CREATOR and creating the corresponding profile. Live authority checks apply the grant immediately to the existing session. [Creator contract](creator-contract.md)
 - Bootstrap uses an explicit non-web operator invocation with profile `admin-bootstrap` and `creatorhub.bootstrap.user-id`. It targets an active account with USER and fails if an administrator is already assigned or an earlier bootstrap audit record exists.
 
 ## HTTP

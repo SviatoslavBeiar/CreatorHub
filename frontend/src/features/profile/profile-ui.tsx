@@ -5,8 +5,9 @@ import { Button } from '@/components/button';
 import { FeedbackMessage } from '@/components/feedback-message';
 
 import { profileErrorMessage } from './profile-errors';
-import { ProfileImageView } from './profile-images';
-import { platformNames, type Profile } from './profile-model';
+import { ProfileImageView } from '@/components/profile-image-view';
+import { SocialLinks } from '@/components/social-links';
+import type { Profile } from './profile-model';
 
 const profileDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' });
 
@@ -24,17 +25,17 @@ export function ProfileQueryData<T>({
   query,
   loading,
   children,
+  formatFailure = profileErrorMessage,
 }: {
   query: UseQueryResult<T>;
   loading: string;
   children: (data: T) => ReactNode;
+  formatFailure?: (error: unknown) => string;
 }) {
   if (query.isError) {
     return (
       <section className="surface" aria-label="Profile request error">
-        <FeedbackMessage error>
-          {profileErrorMessage(query.error)}
-        </FeedbackMessage>
+        <FeedbackMessage error>{formatFailure(query.error)}</FeedbackMessage>
         <Button
           className="button-outline justify-self-start"
           onClick={() => void query.refetch()}
@@ -104,29 +105,7 @@ export function ProfilePresentation({
       </section>
       <section className="surface">
         <h2>Links</h2>
-        {profile.socialLinks.length > 0 ? (
-          <ul className="profile-links">
-            {profile.socialLinks.map((link) => (
-              <li key={link.url}>
-                <a
-                  className="text-link"
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  referrerPolicy="no-referrer"
-                >
-                  {platformNames[link.platform]}
-                  <span className="muted profile-link-domain">
-                    {' '}
-                    · {new URL(link.url).hostname}
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">No links yet.</p>
-        )}
+        <SocialLinks links={profile.socialLinks} />
       </section>
     </>
   );

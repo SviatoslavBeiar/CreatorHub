@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
@@ -44,6 +45,7 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpHeaders.SET_COOKIE;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -63,6 +65,7 @@ class ProfileMediaIntegrationTest {
     private static final String ACCESS_KEY = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
     private static final String SECRET_KEY = UUID.randomUUID().toString().replace("-", "");
     private static final String PREFIX = "/api/v1/users/me";
+    private static final String CREATOR_PREFIX = "/api/v1/creators/me";
 
     @Container
     @ServiceConnection
@@ -180,8 +183,75 @@ class ProfileMediaIntegrationTest {
         assertThat(objectCount()).isEqualTo(baseline - 1);
     }
 
+    @Test
+    void creatorImagesFollowLivePublicationAndAccountStatusIndependentlyOfPersonalPrivacy() throws Exception {
+        UUID owner = newCreator();
+        UUID viewer = newAccount();
+        String personal = upload(owner, "/avatar", png(12, 12));
+        String avatar = uploadTo(owner, CREATOR_PREFIX + "/avatar", png(600, 300));
+        String cover = uploadTo(owner, CREATOR_PREFIX + "/cover", png(2400, 600));
+
+        assertImage(avatar, owner, 512, 256);
+        assertImage(cover, owner, 1920, 480);
+        mvc.perform(get(avatar)).andExpect(status().isNotFound());
+        mvc.perform(get(cover).header(AUTHORIZATION, bearer(viewer))).andExpect(status().isNotFound());
+        mvc.perform(csrf(multipart(CREATOR_PREFIX + "/avatar").file(file(png(12, 12)))
+                .header(AUTHORIZATION, bearer(viewer)))).andExpect(status().isForbidden());
+
+        jdbc.sql("update creator_profiles set publication_status = 'PUBLISHED', published_at = CURRENT_TIMESTAMP where user_id = ?")
+                .params(owner).update();
+        assertImage(avatar, null, 512, 256);
+        mvc.perform(get(personal)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/users/media/" + id(avatar)).header(AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/creators/media/" + id(personal)).header(AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isNotFound());
+
+        jdbc.sql("update users set status = 'SUSPENDED', suspended_until = CURRENT_TIMESTAMP + interval '1 hour' where id = ?")
+                .params(owner).update();
+        mvc.perform(get(cover)).andExpect(status().isNotFound());
+        jdbc.sql("update users set suspended_until = CURRENT_TIMESTAMP - interval '1 minute' where id = ?")
+                .params(owner).update();
+        assertImage(cover, null, 1920, 480);
+        jdbc.sql("update creator_profiles set publication_status = 'UNPUBLISHED' where user_id = ?")
+                .params(owner).update();
+        mvc.perform(get(cover)).andExpect(status().isNotFound());
+        assertImage(cover, owner, 1920, 480);
+    }
+
+    @Test
+    void creatorReplacementKeepsPersonalAndOtherCreatorsImagesAndChecksDatabaseOwnership() throws Exception {
+        UUID owner = newCreator();
+        UUID other = newCreator();
+        String personal = upload(owner, "/avatar", png(12, 12));
+        String untouched = uploadTo(other, CREATOR_PREFIX + "/avatar", png(24, 24));
+        String previous = uploadTo(owner, CREATOR_PREFIX + "/avatar", png(20, 20));
+        long baseline = objectCount();
+
+        assertThatThrownBy(() -> jdbc.sql("update creator_profiles set cover_media_id = ? where user_id = ?")
+                .params(id(untouched), owner).update()).isInstanceOf(DataIntegrityViolationException.class);
+        mvc.perform(multipart(CREATOR_PREFIX + "/avatar").file(file(png(22, 22))).header(AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isForbidden());
+        String replacement = uploadTo(owner, CREATOR_PREFIX + "/avatar", png(22, 22));
+        mvc.perform(get(previous).header(AUTHORIZATION, bearer(owner))).andExpect(status().isNotFound());
+        assertImage(replacement, owner, 22, 22);
+        assertImage(personal, owner, 12, 12);
+        assertImage(untouched, other, 24, 24);
+        assertThat(objectCount()).isEqualTo(baseline);
+        mvc.perform(csrf(delete(CREATOR_PREFIX + "/avatar").header(AUTHORIZATION, bearer(owner))))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(replacement).header(AUTHORIZATION, bearer(owner))).andExpect(status().isNotFound());
+        assertThat(objectCount()).isEqualTo(baseline - 1);
+        assertImage(personal, owner, 12, 12);
+        assertImage(untouched, other, 24, 24);
+    }
+
     private String upload(UUID owner, String path, byte[] png) throws Exception {
-        MvcResult result = mvc.perform(csrf(multipart(PREFIX + path).file(file(png)).header(AUTHORIZATION, bearer(owner))))
+        return uploadTo(owner, PREFIX + path, png);
+    }
+
+    private String uploadTo(UUID owner, String path, byte[] png) throws Exception {
+        MvcResult result = mvc.perform(csrf(multipart(path).file(file(png)).header(AUTHORIZATION, bearer(owner))))
                 .andExpect(status().isOk()).andReturn();
         return json.readTree(result.getResponse().getContentAsByteArray()).get("url").asString();
     }
@@ -217,6 +287,19 @@ class ProfileMediaIntegrationTest {
         jdbc.sql("insert into user_profiles (user_id, display_name) values (?, ?)").params(id, username).update();
         jdbc.sql("insert into user_roles (user_id, role_id) select ?, id from roles where name = 'USER'").params(id).update();
         return id;
+    }
+
+    private UUID newCreator() {
+        UUID owner = newAccount();
+        jdbc.sql("insert into user_roles (user_id, role_id) select ?, id from roles where name = 'CREATOR'")
+                .params(owner).update();
+        jdbc.sql("""
+                insert into creator_profiles
+                    (user_id, slug, display_name, tagline, about, onboarding_rules_version, onboarding_accepted_at)
+                values (?, ?, 'Creator fixture', 'Media fixture', 'Illustrating image access',
+                    'creator-guidelines-v1', CURRENT_TIMESTAMP)
+                """).params(owner, "image-" + owner.toString().substring(0, 8)).update();
+        return owner;
     }
 
     private String bearer(UUID owner) {
