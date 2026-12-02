@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.5.0
+  version: 0.6.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -1038,6 +1038,295 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/creators/me/tiers:
+    get:
+      summary: List the owner membership tiers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MembershipWorkspace'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      summary: Create a membership tier draft
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MembershipTierCreate'}
+      responses:
+        '201':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerMembershipTier'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/MembershipTooLarge'}
+        '415': {$ref: '#/components/responses/MembershipUnsupportedMedia'}
+  /api/v1/creators/me/tiers/order:
+    put:
+      summary: Replace the order of all non-archived tiers
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MembershipTierOrder'}
+      responses:
+        '204':
+          description: Request succeeded.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/MembershipTooLarge'}
+        '415': {$ref: '#/components/responses/MembershipUnsupportedMedia'}
+  /api/v1/creators/me/tiers/{tierId}:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Read an owned membership tier
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerMembershipTier'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    patch:
+      summary: Edit an owned membership tier and replace its ordered benefits
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MembershipTierPatch'}
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerMembershipTier'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/MembershipTooLarge'}
+        '415': {$ref: '#/components/responses/MembershipUnsupportedMedia'}
+    delete:
+      summary: Delete a never-published draft that has no price history
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Request succeeded.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/creators/me/tiers/{tierId}/prices:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Read current and retired prices for an owned tier
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MembershipPriceHistory'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/creators/me/tiers/{tierId}/prices/{interval}:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: interval
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - monthly
+            - yearly
+    put:
+      summary: Replace a current offer with an immutable price version
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MembershipPriceWrite'}
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MembershipPriceHistory'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/MembershipTooLarge'}
+        '415': {$ref: '#/components/responses/MembershipUnsupportedMedia'}
+    delete:
+      summary: Retire the expected current offer
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      parameters:
+        - name: priceId
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MembershipPriceHistory'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/creators/me/tiers/{tierId}/publish:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      summary: Publish a ready membership tier
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerMembershipTier'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/creators/me/tiers/{tierId}/unpublish:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      summary: Withdraw a published membership tier to draft
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerMembershipTier'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/creators/me/tiers/{tierId}/archive:
+    parameters:
+      - name: tierId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      summary: Archive a tier and retire its current offers
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerMembershipTier'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/creators/{slug}/tiers:
+    get:
+      summary: List the current published offers for an eligible public creator
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: {type: string, maxLength: 50, minLength: 3}
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicMemberships'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
 components:
   parameters:
     CreatorSlug:
@@ -1131,6 +1420,16 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
   responses:
+    MembershipTooLarge:
+      description: Membership JSON exceeds 32 KiB.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
+    MembershipUnsupportedMedia:
+      description: The request must use application/json.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
     ProfileTooLarge:
       description: The profile or media request exceeds its configured size limit.
       content:
@@ -1185,6 +1484,230 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    MembershipCurrency:
+      type: string
+      enum:
+        - USD
+        - EUR
+        - PLN
+        - GBP
+    PublicMembershipPrice:
+      type: object
+      properties:
+        amountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
+        currency: {$ref: '#/components/schemas/MembershipCurrency'}
+        billingInterval:
+          type: string
+          enum:
+            - MONTHLY
+            - YEARLY
+      required:
+        - amountMinor
+        - currency
+        - billingInterval
+    MembershipPrice:
+      type: object
+      properties:
+        amountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
+        currency: {$ref: '#/components/schemas/MembershipCurrency'}
+        billingInterval:
+          type: string
+          enum:
+            - MONTHLY
+            - YEARLY
+        id: {type: string, format: uuid}
+        versionNumber: {type: integer, minimum: 1}
+        createdAt: {type: string, format: date-time}
+        retiredAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+      required:
+        - amountMinor
+        - currency
+        - billingInterval
+        - id
+        - versionNumber
+        - createdAt
+        - retiredAt
+    PublicMembershipTier:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, maxLength: 80, minLength: 1}
+        description: {type: string, maxLength: 300}
+        benefits:
+          type: array
+          items: {type: string, maxLength: 200, minLength: 1}
+          maxItems: 10
+        sortOrder: {type: integer, minimum: 0}
+        monthlyPrice:
+          anyOf:
+            - {$ref: '#/components/schemas/PublicMembershipPrice'}
+            - {type: 'null'}
+        yearlyPrice:
+          anyOf:
+            - {$ref: '#/components/schemas/PublicMembershipPrice'}
+            - {type: 'null'}
+        annualSavingsPercent:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 99
+      required:
+        - id
+        - name
+        - description
+        - benefits
+        - sortOrder
+        - monthlyPrice
+        - yearlyPrice
+        - annualSavingsPercent
+    OwnerMembershipTier:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, maxLength: 80, minLength: 1}
+        description: {type: string, maxLength: 300}
+        benefits:
+          type: array
+          items: {type: string, maxLength: 200, minLength: 1}
+          maxItems: 10
+        sortOrder: {type: integer, minimum: 0}
+        monthlyPrice:
+          anyOf:
+            - {$ref: '#/components/schemas/MembershipPrice'}
+            - {type: 'null'}
+        yearlyPrice:
+          anyOf:
+            - {$ref: '#/components/schemas/MembershipPrice'}
+            - {type: 'null'}
+        annualSavingsPercent:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 99
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - PUBLISHED
+            - ARCHIVED
+        firstPublishedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        archivedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        readiness:
+          type: array
+          items: {type: string}
+      required:
+        - id
+        - name
+        - description
+        - benefits
+        - sortOrder
+        - monthlyPrice
+        - yearlyPrice
+        - annualSavingsPercent
+        - status
+        - firstPublishedAt
+        - archivedAt
+        - readiness
+    MembershipTierCreate:
+      type: object
+      properties:
+        name: {type: string, maxLength: 80, minLength: 1}
+        description: {type: string, maxLength: 300}
+        benefits:
+          type: array
+          items: {type: string, maxLength: 200, minLength: 1}
+          maxItems: 10
+      required:
+        - name
+      additionalProperties: false
+    MembershipTierPatch:
+      type: object
+      properties:
+        name: {type: string, maxLength: 80, minLength: 1}
+        description: {type: string, maxLength: 300}
+        benefits:
+          type: array
+          items: {type: string, maxLength: 200, minLength: 1}
+          maxItems: 10
+      additionalProperties: false
+    MembershipTierOrder:
+      type: object
+      properties:
+        tierIds:
+          type: array
+          items: {type: string, format: uuid}
+          maxItems: 10
+          uniqueItems: true
+      required:
+        - tierIds
+      additionalProperties: false
+    MembershipPriceWrite:
+      type: object
+      properties:
+        amountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
+        currency: {$ref: '#/components/schemas/MembershipCurrency'}
+        expectedCurrentPriceId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+      required:
+        - amountMinor
+        - currency
+        - expectedCurrentPriceId
+      additionalProperties: false
+    MembershipWorkspace:
+      type: object
+      properties:
+        currency:
+          anyOf:
+            - {$ref: '#/components/schemas/MembershipCurrency'}
+            - {type: 'null'}
+        maxAmountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
+        tiers:
+          type: array
+          items: {$ref: '#/components/schemas/OwnerMembershipTier'}
+      required:
+        - currency
+        - maxAmountMinor
+        - tiers
+    MembershipPriceHistory:
+      type: object
+      properties:
+        currency:
+          anyOf:
+            - {$ref: '#/components/schemas/MembershipCurrency'}
+            - {type: 'null'}
+        maxAmountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
+        prices:
+          type: array
+          items: {$ref: '#/components/schemas/MembershipPrice'}
+      required:
+        - currency
+        - maxAmountMinor
+        - prices
+    PublicMemberships:
+      type: object
+      properties:
+        tiers:
+          type: array
+          items: {$ref: '#/components/schemas/PublicMembershipTier'}
+      required:
+        - tiers
     CreatorCategory:
       type: object
       required: [id, slug, name]

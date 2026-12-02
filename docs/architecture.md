@@ -11,7 +11,7 @@ flowchart LR
 
 ## Module ownership
 
-Packages under `com.creatorhub` use the names below. Implemented workflows cover users, authentication, administration, account moderation, creator profiles and discovery, and profile media. Health and shared runtime configuration sit outside the business modules.
+Packages under `com.creatorhub` use the names below. Implemented workflows cover users, authentication, administration, account moderation, creator profiles and discovery, membership catalogs, and profile media. Health and shared runtime configuration sit outside the business modules.
 
 | Package | Owns |
 | --- | --- |
@@ -36,7 +36,8 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - ArchUnit checks dependency cycles, persistence isolation and HTTP-layer rules. Shared infrastructure depends on neither domain entities nor business packages.
 - Administration calls the owning modules to change roles and status or to revoke sessions. Administrative list and detail queries use read-only projections over account data. The account row lock orders those changes with authentication writes. A transaction-scoped PostgreSQL advisory lock serializes the small set of commands that affect administrator availability. [Authorization contract](authorization-contract.md)
 - Profile and image authorization belongs to the user module. The media module handles bytes and metadata behind a small storage boundary. Account deactivation belongs to authentication and shares the administrator lock and audit writer. [Profile contract](profile-contract.md)
-- The creator module uses the same user authority service and private media boundary. It owns publication checks for its own media and resolves stable creator UUIDs for relationships. Monetization and paid membership belong to future modules. [Creator contract](creator-contract.md)
+- The creator module uses the same user authority service and private media boundary. It owns publication checks for its own media and resolves stable creator UUIDs for relationships. [Creator contract](creator-contract.md)
+- Membership uses a creator-owned boundary to resolve eligible owners and public creators. Catalog writes serialize under the owner account lock. The module owns tier lifecycle, benefits, ordering, currency and price versions. Billing and content entitlements remain future work. [Membership contract](membership-contract.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime

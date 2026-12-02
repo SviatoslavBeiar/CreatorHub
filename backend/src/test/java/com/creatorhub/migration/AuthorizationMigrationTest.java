@@ -33,6 +33,7 @@ class AuthorizationMigrationTest {
     private static final UUID ACTIVE_SESSION = UUID.randomUUID();
     private static final UUID ACTIVE_REFRESH_TOKEN = UUID.randomUUID();
     private static final UUID PERSONAL_AVATAR = UUID.randomUUID();
+    private static final UUID EXISTING_CREATOR = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
@@ -87,6 +88,14 @@ class AuthorizationMigrationTest {
                     """).params(PERSONAL_AVATAR, ACTIVE_USER).update();
             phaseTwo.sql("update user_profiles set avatar_id = ? where user_id = ?")
                     .params(PERSONAL_AVATAR, ACTIVE_USER).update();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("""
+                    insert into creator_profiles(id, user_id, slug, display_name, onboarding_rules_version, onboarding_accepted_at)
+                    values (?, ?, 'existing-creator', 'Existing Creator Studio', 'creator-guidelines-v1', now())
+                    """).params(EXISTING_CREATOR, ACTIVE_USER).update();
+            assertThat(phaseTwo.sql("select to_regclass('membership_tiers') is null").query(Boolean.class).single())
+                    .isTrue();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -94,7 +103,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("008-creator-profiles");
+                .query(String.class).single()).isEqualTo("009-membership-tiers");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -125,7 +134,17 @@ class AuthorizationMigrationTest {
                 .isEqualTo("profiles/migration-fixture.jpg");
         assertThat(jdbc.sql("select count(*) from creator_categories where active").query(Long.class).single())
                 .isEqualTo(14L);
-        assertThat(jdbc.sql("select count(*) from creator_profiles").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from creator_profiles").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void upgradesPopulatedPhaseFiveDatabaseWithoutInventingMembershipsOrCurrency() {
+        assertThat(jdbc.sql("select slug from creator_profiles where id = ? and user_id = ?")
+                .params(EXISTING_CREATOR, ACTIVE_USER).query(String.class).single()).isEqualTo("existing-creator");
+        assertThat(jdbc.sql("select count(*) from creator_membership_settings").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from membership_tiers").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from tier_prices").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from tier_benefits").query(Long.class).single()).isZero();
     }
 
     @Test

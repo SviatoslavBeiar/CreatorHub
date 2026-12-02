@@ -9,6 +9,7 @@ import {
 } from '@/features/creator/creator-queries';
 import { CreatorPresentation } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
+import { PublicMembershipSection } from '@/features/membership/membership-ui';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
 
@@ -49,40 +50,38 @@ export function PublicCreatorPage() {
               formatFailure={creatorErrorMessage}
             >
               {(profile) => {
-                if (state.status !== 'authenticated') {
-                  return (
+                const owner = own.data?.id === profile.id;
+                return (
+                  <>
                     <CreatorPresentation
                       creator={profile}
                       actions={
-                        <Link className="button button-primary" to="/login">
-                          Sign in to follow
-                        </Link>
+                        state.status !== 'authenticated' ? (
+                          <Link className="button button-primary" to="/login">
+                            Sign in to follow
+                          </Link>
+                        ) : owner ? (
+                          <Link
+                            className="button button-outline"
+                            to="/studio/profile"
+                          >
+                            Edit creator page
+                          </Link>
+                        ) : (
+                          !ownPageUnknown && (
+                            <FollowButton
+                              slug={profile.slug}
+                              following={profile.following}
+                            />
+                          )
+                        )
                       }
                     />
-                  );
-                }
-                const owner = own.data?.id === profile.id;
-                return (
-                  <CreatorPresentation
-                    creator={profile}
-                    actions={
-                      owner ? (
-                        <Link
-                          className="button button-outline"
-                          to="/studio/profile"
-                        >
-                          Edit creator page
-                        </Link>
-                      ) : (
-                        !ownPageUnknown && (
-                          <FollowButton
-                            slug={profile.slug}
-                            following={profile.following}
-                          />
-                        )
-                      )
-                    }
-                  />
+                    <PublicMembershipSection
+                      key={profile.slug}
+                      slug={profile.slug}
+                    />
+                  </>
                 );
               }}
             </ProfileQueryData>

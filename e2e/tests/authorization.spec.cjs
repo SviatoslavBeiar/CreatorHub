@@ -60,7 +60,8 @@ function bootstrap(project, userId) {
   if (!/^creatorhub-e2e-[a-z0-9][a-z0-9-]*$/.test(project) || !/^[0-9a-f-]{36}$/i.test(userId)) {
     throw new Error('Set CREATORHUB_E2E_BOOTSTRAP_PROJECT to the fresh isolated Compose project');
   }
-  const compose = ['compose', '--env-file', '.local/e2e.env', '-p', project];
+  const envFile = process.env.CREATORHUB_E2E_ENV_FILE ?? '.local/e2e.env';
+  const compose = ['compose', '--env-file', envFile, '-p', project];
   const options = { cwd: resolve(__dirname, '../..'), encoding: 'utf8', windowsHide: true, timeout: 60_000 };
   const binding = execFileSync('docker', [...compose, 'port', 'frontend', '8080'], options).trim();
   if (binding !== '127.0.0.1:3300') throw new Error('Bootstrap requires the isolated frontend port');
@@ -277,6 +278,21 @@ test('real account authorization, administrative operations and moderator bounda
         { bearer: creator.accessToken })).status()).toBe(200);
       expect((await request.get(url)).status()).toBe(200);
       expect((await request.get(`${api}/users/by-username/${fixture.username}`)).status()).toBe(404);
+      const membershipRoot = `${api}/creators/me/tiers`;
+      const publicMemberships = `${api}/creators/${slug}/tiers`;
+      const addedTier = await write(page.request, membershipRoot, {
+        name: 'Restricted fixture membership',
+        description: 'Verifies storefront concealment under an account restriction.',
+        benefits: ['Fixture update'],
+      }, { bearer: creator.accessToken });
+      expect(addedTier.status()).toBe(201);
+      const membership = `${membershipRoot}/${(await addedTier.json()).id}`;
+      expect((await write(page.request, `${membership}/prices/monthly`, {
+        amountMinor: 500, currency: 'EUR', expectedCurrentPriceId: null,
+      }, { method: 'PUT', bearer: creator.accessToken })).status()).toBe(200);
+      expect((await write(page.request, `${membership}/publish`, undefined,
+        { bearer: creator.accessToken })).status()).toBe(200);
+      expect((await (await request.get(publicMemberships)).json()).tiers).toHaveLength(1);
 
       await moderatorContext.clearCookies();
       const other = await login(moderatorPage, moderator);
@@ -293,6 +309,8 @@ test('real account authorization, administrative operations and moderator bounda
       }, { bearer: adminAccess.accessToken })).status()).toBe(200);
       const bearer = { Authorization: `Bearer ${creator.accessToken}` };
       expect((await page.request.get(`${api}/creators/me`, { headers: bearer })).status()).toBe(401);
+      expect((await page.request.get(membershipRoot, { headers: bearer })).status()).toBe(401);
+      expect((await request.get(publicMemberships)).status()).toBe(404);
       expect((await request.get(url)).status()).toBe(404);
       expect((await request.get(`${api}/creators/${slug}`)).status()).toBe(404);
       const hidden = await request.get(`${api}/creators?q=${slug}`);
@@ -302,6 +320,7 @@ test('real account authorization, administrative operations and moderator bounda
       }, { bearer: adminAccess.accessToken })).status()).toBe(200);
       expect((await request.get(`${api}/creators/${slug}`)).status()).toBe(200);
       expect((await request.get(url)).status()).toBe(200);
+      expect((await (await request.get(publicMemberships)).json()).tiers).toHaveLength(1);
     });
     expect(errors).toEqual([]);
   } finally {

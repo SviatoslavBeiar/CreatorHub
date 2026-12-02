@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 
 import { WorkspaceRoutes } from '@/features/admin/workspace-routes';
 import { GuestRoutes, ProtectedRoutes } from '@/features/auth/auth-routes';
+import { ProfileSkeleton } from '@/features/profile/profile-ui';
 import {
   DashboardPage,
   SecurityPage,
@@ -49,6 +50,7 @@ export const routes: RouteObject[] = [
   {
     path: '/',
     errorElement: <ApplicationErrorPage />,
+    hydrateFallbackElement: <ProfileSkeleton label="Loading CreatorHub…" />,
     children: [
       { index: true, element: <LandingPage /> },
       { path: 'status', element: <HealthPage /> },
@@ -86,6 +88,41 @@ export const routes: RouteObject[] = [
               { index: true, element: <CreatorStudioPage /> },
               { path: 'profile', element: <CreatorStudioProfilePage /> },
               { path: 'preview', element: <CreatorStudioPreviewPage /> },
+              {
+                path: 'memberships',
+                lazy: async () => ({
+                  Component: (await import('@/pages/membership-pages'))
+                    .MembershipsPage,
+                }),
+              },
+              {
+                path: 'memberships/new',
+                lazy: async () => ({
+                  Component: (await import('@/pages/membership-pages'))
+                    .NewMembershipPage,
+                }),
+              },
+              {
+                path: 'memberships/:tierId',
+                lazy: async () => ({
+                  Component: (await import('@/pages/membership-pages'))
+                    .EditMembershipPage,
+                }),
+              },
+              {
+                path: 'memberships/:tierId/prices',
+                lazy: async () => ({
+                  Component: (await import('@/pages/membership-pages'))
+                    .MembershipPricesPage,
+                }),
+              },
+              {
+                path: 'memberships/:tierId/preview',
+                lazy: async () => ({
+                  Component: (await import('@/pages/membership-pages'))
+                    .MembershipPreviewPage,
+                }),
+              },
             ],
           },
           {

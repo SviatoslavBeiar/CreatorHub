@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/features/auth/auth-context';
+import { publicMembershipKey } from '@/features/membership/membership-queries';
 import type { ProfileImage } from '@/shared/api/profile-media';
 
 import * as api from './creator-api';
@@ -115,6 +116,7 @@ function useOwnedCreatorUpdate<Input>(
         client.invalidateQueries({ queryKey: publicKey }),
         client.invalidateQueries({ queryKey: discoveryKey }),
         client.invalidateQueries({ queryKey: followingKey }),
+        client.invalidateQueries({ queryKey: publicMembershipKey }),
         client.invalidateQueries({ queryKey: ownerKey(userId) }),
       ]);
     },

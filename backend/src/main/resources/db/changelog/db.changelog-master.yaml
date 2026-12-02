@@ -23,3 +23,6 @@ databaseChangeLog:
   - include:
       file: creator/008-creator-profiles.sql
       relativeToChangelogFile: true
+  - include:
+      file: membership/009-membership-tiers.sql
+      relativeToChangelogFile: true

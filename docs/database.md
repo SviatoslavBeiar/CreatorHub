@@ -103,14 +103,16 @@ erDiagram
 | `creator_social_links` | Profile-owned HTTPS links with position and URL uniqueness. |
 | `creator_follows` | Unique follower and creator pair, with indexes for lists and follower counts. |
 
-Changeset `008-creator-profiles` seeds fourteen taxonomy entries and extends the existing media purposes and audit action constraint. User records, personal images, creator media objects and historical audit entries remain independent. Discovery filters publication and effective account status before applying paging. Stripe accounts and membership tiers remain future schema.
+Changeset `008-creator-profiles` seeds fourteen taxonomy entries and extends the existing media purposes and audit action constraint. User records, personal images, creator media objects and historical audit entries remain independent. Discovery filters publication and effective account status before applying paging. Stripe accounts remain planned.
 
-## Membership tiers and subscriptions (planned)
+## Membership tiers (implemented) and subscriptions (planned)
 
 ```mermaid
 erDiagram
+    creator_profiles ||--o| creator_membership_settings : configures
     creator_profiles ||--o{ membership_tiers : offers
     membership_tiers ||--o{ tier_prices : prices
+    creator_membership_settings ||--o{ tier_prices : governs
     membership_tiers ||--o{ tier_benefits : describes
     users ||--o{ subscriptions : subscribes
     creator_profiles ||--o{ subscriptions : serves
@@ -123,13 +125,16 @@ erDiagram
 
 | Table | Owner | Target columns and access paths |
 | --- | --- | --- |
-| `membership_tiers` | `membership` | `creator_id`, per-creator unique `slug`, `name`, `description`, `visibility`, `sort_order`, audit timestamps, optional `archived_at`. Index creator, active publication state and sort order for storefront reads. |
-| `tier_prices` | `membership` | `tier_id`, `revision`, `amount_minor`, `currency`, `billing_interval`, `interval_count`, `effective_from`, optional `retired_at`. Unique `(tier_id, revision)`. Use a partial unique index for a current sellable row per tier, currency and cadence. Amount, currency, and cadence are immutable after publication. |
-| `tier_benefits` | `membership` | `tier_id`, `position`, `description`, unique `(tier_id, position)`. |
+| `creator_membership_settings` | `membership` | One currency row per creator, inserted with the first price. Composite key enforces a single supported currency across the creator's prices. |
+| `membership_tiers` | `membership` | Creator FK, name, description, status, sort order and lifecycle timestamps. A partial unique index protects active names per creator. Owner and published-only order indexes support the workspace and storefront. |
+| `tier_prices` | `membership` | Composite FKs tie every record to its tier and creator currency. Positive BIGINT minor units, monthly or yearly cadence and unique scoped version. A partial unique index allows one current offer per tier and interval. A trigger protects monetary terms and retired versions from update or deletion. |
+| `tier_benefits` | `membership` | Plain-text description and unique zero-based order per tier, restricted to positions 0–9. A deletable draft cascades only its benefits. |
 | `subscriptions` | `subscription` | `subscriber_user_id`, `creator_id`, `tier_id`, `tier_price_id`, `status`, `started_at`, optional `current_period_start`, `current_period_end`, `cancel_at`, `ended_at`, audit timestamps. Partial unique `(subscriber_user_id, creator_id)` for `PENDING`, `TRIALING`, `ACTIVE`, `PAST_DUE` and `PAUSED`. Terminal `CANCELED` and `EXPIRED` rows remain as history. Index lists by creator/status and user/status. |
 | `subscription_history` | `subscription` | `subscription_id`, optional previous and resulting price IDs, previous status (nullable for creation), resulting status, `reason_code`, `occurred_at`, `source_kind`, and optional `source_key`. Ordered by `(subscription_id, occurred_at, id)`. A unique `(subscription_id, source_kind, source_key)` for identified events prevents applying the same source twice. |
 
-The subscription holds `creator_id` and `tier_id` alongside its price so PostgreSQL can enforce one open membership per creator. A composite FK `(tier_id, creator_id)` points to `membership_tiers`, and `(tier_price_id, tier_id)` points to `tier_prices`. Supporting composite unique keys on those parents prevent a price or tier from being associated with the wrong creator. This controlled duplication enables the partial uniqueness rule without a cross-table trigger. [PostgreSQL partial indexes](https://www.postgresql.org/docs/18/indexes-partial.html)
+Changeset `009-membership-tiers` creates the four implemented tables without seeding offerings. A deferred constraint checks that every published tier affected by the transaction still has a current offer. The account lock serializes tier creation, price replacement, ordering and creator restrictions. Archive preserves the tier and retires its offers.
+
+The planned subscription holds `creator_id` and `tier_id` alongside its price so PostgreSQL can enforce one open membership per creator. A composite FK `(tier_id, creator_id)` points to `membership_tiers`, and `(tier_price_id, tier_id)` points to `tier_prices`. Supporting composite unique keys on those parents prevent a price or tier from being associated with the wrong creator. This controlled duplication enables the partial uniqueness rule without a cross-table trigger. [PostgreSQL partial indexes](https://www.postgresql.org/docs/18/indexes-partial.html)
 
 Entitlements depend on validated state, tier, and access interval. A checkout return or global role does not grant access. Creators may subscribe to other creators; the application rejects self-subscription using the creator's owner account. Write a history entry in the same transaction as each transition. Use restrictive foreign keys for tier prices, subscriptions and their history. Archive retired tiers and prices. Tier benefits may cascade with a deleted unpublished tier.
 

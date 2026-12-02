@@ -52,6 +52,17 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Ran `bash scripts/verify-compose.sh` with isolated ports on Windows using Git Bash, Java 25 and Docker Desktop. Configuration validation, image builds, service readiness, direct and proxied health, Mailpit, anonymous bucket denial and disposable resource cleanup passed. The existing runtime remained healthy.
 - The next step is review of `feature/phase-05-creator-profiles` against Phase 04 merge `5682cf3`. Membership tiers are reserved for Phase 06. Private storage still needs production reconciliation and backups. The frontend build reports a main chunk near 503 kB before compression.
 
+## Phase 06. Membership Tiers (locally verified)
+
+- Baseline `cd4f0ff` merges Phase 05 and its Compose CI fix. The main-branch CI run passed. Work continues on `feature/phase-06-membership-tiers`.
+- Implemented creator-owned drafts, publication, withdrawal and archival. Workspace writes serialize against account restrictions and enforce a ten-tier limit and atomic ordering.
+- Added `009-membership-tiers` for member catalog currency, tiers, immutable monthly and yearly price versions and ordered plain-text benefits. A real PostgreSQL migration run passed five tests including the populated Phase 05 upgrade. [Membership contract](docs/membership-contract.md)
+- Added Studio editing, price history and private preview. Public offerings require both the creator and tier to be published and eligible. Type checking, ESLint, formatting, all 62 Vitest tests and production build passed. All seven Chrome Playwright journeys passed and the membership journey passed again after rebuilding the final lazy-route frontend.
+- The fresh-credential Compose smoke script passed on isolated ports. Standalone Java on `8081` and Vite on `5173` passed authentication, creator onboarding, draft visibility, replacement pricing, public savings, withdrawal and archival through the development proxy. The temporary Java and Vite processes were stopped.
+- The initial Maven suite exposed duplicate reorder input being classified as a conflict. The implementation now rejects duplicate IDs as invalid input. Java 25 Maven Wrapper `verify` passed all 118 tests with zero failures or skips and packaged the production JAR. The suite includes 101 PostgreSQL tests, 19 membership tests and five tests using SeaweedFS.
+- Upgraded the existing `creatorhub-runtime` with `docker compose --env-file .local/runtime.env -p creatorhub-runtime up -d --build --wait`. Docker bridge attachment failed initially and recovered after recreating only the stopped application containers. Existing users, profiles, roles, audits, creator profiles and follow rows matched before and after the migration. Both volumes and all six existing objects were verified. The runtime membership smoke passed and its dedicated account was deactivated. The runtime remains running.
+- Review the Phase 06 branch before integrating it. Private archived-tier lists and price history currently have no pagination. Vite still reports a main bundle above 500 kB. Phase 07 posts and content management remain planned.
+
 ## Later. Billing and payouts
 
 Decide the Stripe Connect charge model and financial liability. Implement onboarding, hosted Checkout, recurring Billing, webhook ingestion, and reconciliation in test mode. Verify duplicates, ordering, renewals, failures, refunds, commissions, and payouts. [Payments design](docs/payments.md)

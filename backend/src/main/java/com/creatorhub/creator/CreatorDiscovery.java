@@ -36,6 +36,11 @@ class CreatorDiscovery {
         this.storage = storage;
     }
 
+    Optional<UUID> publishedId(String slug, Instant now) {
+        return jdbc.sql("select c.id " + PUBLISHED + " and lower(c.slug) = :slug")
+                .param("slug", slug).param("now", CreatorStorage.utc(now)).query(UUID.class).optional();
+    }
+
     Optional<PublicCreator> publicPage(String slug, UUID viewer, Instant now) {
         return jdbc.sql("select " + CreatorStorage.PROFILE_COLUMNS + "," + COUNT_COLUMN + "," + """
                 exists(select 1 from creator_follows own where own.creator_id = c.id and own.follower_user_id = :viewer)
