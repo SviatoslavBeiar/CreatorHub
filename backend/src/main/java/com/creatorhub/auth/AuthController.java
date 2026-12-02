@@ -5,9 +5,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import com.creatorhub.auth.security.AuthSettings;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserStatus;
+import com.creatorhub.user.UsernamePolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -17,7 +17,6 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -36,21 +35,19 @@ import org.springframework.web.util.WebUtils;
 class AuthController {
 
     static final String AUTH_PATH = "/api/v1/auth";
-    private static final String REFRESH_COOKIE = "CH-REFRESH";
-
     private final AccountLifecycle lifecycle;
     private final AuthSessions sessions;
     private final UserAccounts accounts;
     private final AuthRateLimiter rate;
-    private final AuthSettings settings;
+    private final RefreshCookies cookies;
 
     AuthController(AccountLifecycle lifecycle, AuthSessions sessions, UserAccounts accounts, AuthRateLimiter rate,
-                   AuthSettings settings) {
+                   RefreshCookies cookies) {
         this.lifecycle = lifecycle;
         this.sessions = sessions;
         this.accounts = accounts;
         this.rate = rate;
-        this.settings = settings;
+        this.cookies = cookies;
     }
 
     @GetMapping("/csrf")
@@ -163,21 +160,16 @@ class AuthController {
 
     private ResponseEntity<AuthResponses.Access> accessResponse(AuthSessions.Grant grant) {
         Duration remaining = Duration.between(Instant.now(), grant.refreshExpiresAt());
-        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookie(grant.refreshToken(), remaining))
+        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookies.issue(grant.refreshToken(), remaining))
                 .body(grant.access());
     }
 
     private ResponseEntity<Void> clearCookie() {
-        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO)).build();
-    }
-
-    private String cookie(String value, Duration maxAge) {
-        return ResponseCookie.from(REFRESH_COOKIE, value).httpOnly(true).secure(settings.secureCookies())
-                .sameSite("Lax").path(AUTH_PATH).maxAge(maxAge.isNegative() ? Duration.ZERO : maxAge).build().toString();
+        return cookies.clear();
     }
 
     private static String refreshCookie(HttpServletRequest request) {
-        var cookie = WebUtils.getCookie(request, REFRESH_COOKIE);
+        var cookie = WebUtils.getCookie(request, RefreshCookies.NAME);
         return cookie == null ? null : cookie.getValue();
     }
 
@@ -207,7 +199,7 @@ class AuthController {
                         @NotNull @Size(max = 256) String passwordConfirmation) {
         Registration {
             email = AuthInput.email(email);
-            username = AuthInput.username(username);
+            username = UsernamePolicy.normalize(username);
             displayName = displayName == null ? null : displayName.replaceAll("^\\p{IsWhite_Space}+|\\p{IsWhite_Space}+$", "");
         }
         @Override public String toString() { return "Registration[redacted]"; }

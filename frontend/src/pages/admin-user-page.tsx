@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 
-import { Avatar } from '@/components/app-layout';
+import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { FeedbackMessage } from '@/components/feedback-message';
 import {

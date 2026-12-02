@@ -11,10 +11,6 @@ final class AuthInput {
         return value == null ? null : Normalizer.normalize(value.strip(), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 
-    static String username(String value) {
-        return value == null ? null : value.strip().toLowerCase(Locale.ROOT);
-    }
-
     static void validateNewPassword(String password, String confirmation) {
         int length = password.codePointCount(0, password.length());
         if (length < 12 || length > 128 || password.codePoints().anyMatch(AuthInput::unpairedSurrogate)) {

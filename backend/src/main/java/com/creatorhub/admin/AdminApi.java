@@ -75,7 +75,7 @@ public final class AdminApi {
 
     public enum AuditAction {
         ADMIN_BOOTSTRAPPED, USER_ROLES_UPDATED, USER_SUSPENDED, USER_BANNED,
-        USER_RESTORED, ACCOUNT_RESTRICTION_REVOKED
+        USER_RESTORED, ACCOUNT_RESTRICTION_REVOKED, USER_DEACTIVATED
     }
 
     public record AuditEvent(UUID id, UUID actorId, AuditAction action, UUID targetId, Instant createdAt,

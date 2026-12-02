@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 
-import { Avatar } from '@/components/app-layout';
 import { Button } from '@/components/button';
 import { ConfirmationDialog } from '@/components/confirmation-dialog';
 import { FeedbackMessage } from '@/components/feedback-message';
 import type { ActiveSession } from '@/features/auth/auth-api';
 import { useAuth } from '@/features/auth/auth-context';
 import { AuthForm } from '@/features/auth/auth-form';
+import { ProfileImageView } from '@/features/profile/profile-images';
 import {
   confirmationField,
   currentPasswordField,
@@ -36,7 +36,12 @@ export function DashboardPage() {
       </header>
       <section className="surface" aria-labelledby="account-details">
         <div className="profile-header">
-          <Avatar name={user.displayName} />
+          <ProfileImageView
+            url={user.avatarUrl}
+            purpose="avatar"
+            name={user.displayName}
+            decorative
+          />
           <div>
             <h2 id="account-details">Account information</h2>
             <p>{user.displayName}</p>

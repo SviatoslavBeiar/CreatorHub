@@ -8,6 +8,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import com.creatorhub.auth.AuthSessions;
+import com.creatorhub.user.AccountAuthorityLock;
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserAccounts;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +44,7 @@ class FirstAdministratorTest {
     @Autowired private ApplicationContext context;
     @Autowired private UserAccounts accounts;
     @Autowired private AuthSessions sessions;
-    @Autowired private AdminWriteLock lock;
+    @Autowired private AccountAuthorityLock lock;
     @Autowired private AdminAudit audit;
     @Autowired private Clock clock;
     @Autowired private JdbcClient jdbc;

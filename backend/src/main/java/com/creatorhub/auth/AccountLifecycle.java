@@ -11,6 +11,7 @@ import com.creatorhub.auth.security.AuthSettings;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserAccounts.Account;
 import com.creatorhub.user.UserStatus;
+import com.creatorhub.user.UsernamePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -42,7 +43,7 @@ class AccountLifecycle {
     @Transactional
     void register(String email, String username, String displayName, String password, String confirmation) {
         AuthInput.validateNewPassword(password, confirmation);
-        if (accounts.usernameTaken(username)) {
+        if (!UsernamePolicy.isAssignable(username) || accounts.usernameTaken(username)) {
             throw AuthProblems.username();
         }
         Account account = accounts.create(email, username, displayName, passwords.encode(password));

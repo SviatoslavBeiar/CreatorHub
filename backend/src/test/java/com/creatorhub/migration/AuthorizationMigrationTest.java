@@ -70,6 +70,14 @@ class AuthorizationMigrationTest {
                     values (?, ?, ?, repeat('a', 64), current_timestamp + interval '1 day')
                     """).params(ACTIVE_REFRESH_TOKEN, ACTIVE_USER, ACTIVE_SESSION).update();
 
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            assertThat(phaseTwo.sql("select to_regclass('media_assets') is null").query(Boolean.class).single())
+                    .isTrue();
+            phaseTwo.sql("""
+                    insert into user_roles (user_id, role_id)
+                    select ?, id from roles where name = 'ADMIN'
+                    """).param(ACTIVE_USER).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -77,16 +85,20 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("006-authorization");
+                .query(String.class).single()).isEqualTo("007-user-profiles");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(LEGACY_SUSPENDED_USER).query(String.class).single()).isEqualTo("SUSPENDED");
         assertThat(jdbc.sql("""
                 select r.name from roles r join user_roles ur on ur.role_id = r.id where ur.user_id = ?
-                """).param(ACTIVE_USER).query(String.class).list()).containsExactlyInAnyOrder("USER", "MODERATOR");
+                """).param(ACTIVE_USER).query(String.class).list()).containsExactlyInAnyOrder("USER", "MODERATOR", "ADMIN");
         assertThat(jdbc.sql("select display_name from user_profiles where user_id = ?")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("Migration fixture");
+        assertThat(jdbc.sql("select visibility from user_profiles where user_id = ?")
+                .param(ACTIVE_USER).query(String.class).single()).isEqualTo("PRIVATE");
+        assertThat(jdbc.sql("select display_name from user_profiles where user_id = ?")
+                .param(LEGACY_SUSPENDED_USER).query(String.class).single()).isEqualTo("migration_suspended");
         assertThat(jdbc.sql("""
                 select exists (
                     select 1 from auth_sessions s join refresh_tokens t using (user_id, family_id)

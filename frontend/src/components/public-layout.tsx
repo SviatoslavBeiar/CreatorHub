@@ -26,6 +26,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         <div className="container site-header-inner">
           <Wordmark />
           <nav className="site-nav" aria-label="Main navigation">
+            <Link className="nav-anchor discovery-nav" to="/discover">
+              Discover
+            </Link>
             <a className="nav-anchor" href="/#memberships">
               Memberships
             </a>

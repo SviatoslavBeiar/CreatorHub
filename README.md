@@ -1,6 +1,6 @@
 # CreatorHub
 
-CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, authentication and session management, plus role-based administration, account moderation and audit history. PostgreSQL 18 and Liquibase own persistence.
+CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, profile editing and discovery, private image storage, and role-based administration. PostgreSQL 18 and Liquibase own relational persistence.
 
 ## Start with Docker Compose
 
@@ -8,21 +8,22 @@ Prerequisites are Docker with its engine running and the Compose v2 plugin.
 
 1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD` with a local password.
 2. With Java 25, run `java scripts/GenerateDevAuthKeys.java` from the repository root. Keep the generated files in `.local/auth-keys` across restarts. On POSIX, `export CREATORHUB_BACKEND_USER="$(id -u):$(id -g)"` lets the unprivileged container read the owner-only key.
-3. Run `docker compose up -d --build --wait` from the repository root. In the existing workspace use `docker compose --env-file .local/runtime.env -p creatorhub-runtime up -d --build --wait`.
-4. Open [CreatorHub](http://127.0.0.1:3000), register, and retrieve the verification link in [Mailpit](http://127.0.0.1:8025). Use the configured frontend origin exactly so that browser mutations pass the trusted-origin check. The original health UI is at `/status`.
+3. Generate separate development storage credentials with `java scripts/GenerateDevMediaCredentials.java` under the same OS account that runs Compose. Keep the ignored `.local/media.env` file across restarts. The generator preserves an existing file.
+4. Run `docker compose up -d --build --wait` from the repository root. In the existing workspace use `docker compose --env-file .local/runtime.env -p creatorhub-runtime up -d --build --wait`.
+5. Open [CreatorHub](http://127.0.0.1:3000), register, and retrieve the verification link in [Mailpit](http://127.0.0.1:8025). Use the configured frontend origin exactly so that browser mutations pass the trusted-origin check. The original health UI is at `/status`.
 
 ```sh
 curl --fail http://127.0.0.1:3000/api/health
 # {"status":"UP"}
 ```
 
-The default host ports bind to loopback. Change `FRONTEND_PORT`, `BACKEND_PORT`, or `POSTGRES_PORT` in `.env` when needed. Run `docker compose down` to stop the stack. The PostgreSQL named volume persists across restarts. The database initialization credentials apply when the volume is created. If you change the password after initialization, update the PostgreSQL role as well.
+The host ports bind to loopback. The SeaweedFS S3 API listens at `http://127.0.0.1:9000` by default, with no administration console published. The browser requests images through CreatorHub. Change `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT`, or `CREATORHUB_MEDIA_PORT` in `.env` when needed. Run `docker compose down` to stop the stack. The named database and object storage volumes persist across restarts. The database initialization credentials apply when the volume is created. If you change the password after initialization, update the PostgreSQL role as well.
 
 ## Develop locally
 
 Prerequisites are a Java 25 JDK, Node.js 26 with npm, and a Docker engine for PostgreSQL and Testcontainers. The backend's Maven Wrapper downloads Maven on first use. On Linux and macOS, install `unzip` so the wrapper can extract the checksummed distribution.
 
-1. Complete the environment and signing key setup above. Run `docker compose up -d --wait postgres mailpit`, or keep the existing runtime stack and use the alternate application ports below.
+1. Complete the environment, signing key, and storage credential setup above. Run `docker compose up -d --wait postgres mailpit storage`, or keep the existing runtime stack and use the alternate application ports below.
 2. In IntelliJ IDEA, import `backend/pom.xml`, use JDK 25, and run `com.creatorhub.CreatorHubApplication` with the following environment. From the terminal in `backend/`, run `sh ./mvnw spring-boot:run` or PowerShell `./mvnw.cmd spring-boot:run`. Set `JAVA_HOME` to the JDK 25 installation for the wrapper.
 
    | Variable | Value for local development |
@@ -36,10 +37,18 @@ Prerequisites are a Java 25 JDK, Node.js 26 with npm, and a Docker engine for Po
    | `CREATORHUB_AUTH_PUBLIC_KEY` | `file:D:/CreatorHub/.local/auth-keys/public.pem` |
    | `CREATORHUB_AUTH_FRONTEND_URL` | `http://127.0.0.1:5173` |
    | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` | `127.0.0.1` / `1025` |
+   | `CREATORHUB_MEDIA_ENDPOINT` | `http://127.0.0.1:9000`, adjusted for your storage port |
+   | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Load from `.local/media.env` in the run configuration |
 
 3. In WebStorm, open `frontend/` and use Node 26. Run `npm ci`, set `API_PROXY_TARGET=http://127.0.0.1:8081` in the npm run configuration, and run `npm run dev -- --host 127.0.0.1`. Open [the Vite server](http://127.0.0.1:5173). In PowerShell, use `$env:API_PROXY_TARGET='http://127.0.0.1:8081'` and `npm.cmd run dev -- --host 127.0.0.1`. `VITE_API_TIMEOUT_MS` optionally changes the browser's API deadline from its default of 5000 ms. Values prefixed with `VITE_` are public.
 
-Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mounted RSA keys, and a real SMTP relay. Configure `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, credentials, and the SMTP TLS settings in `.env.example` through the deployment environment. Mailpit is for local development. Integration tests select `test` and obtain their database configuration from Testcontainers.
+For the IntelliJ run configuration, select the backend module with JDK 25 and set its working directory to `backend/`. For a terminal launch with those same environment values, run `./mvnw.cmd verify` and then `java -jar target/creatorhub.jar` from `backend/`. In WebStorm, use the `dev` script from `frontend/package.json` with working directory `frontend/` and arguments `-- --host 127.0.0.1 --port 5173 --strictPort`. Verify the development proxy at `http://127.0.0.1:5173/api/health`.
+
+Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mounted RSA keys, a real SMTP relay, and a private S3-compatible bucket configured over HTTPS. Supply dedicated storage credentials scoped to bucket objects and keep storage administration outside the browser. The S3 client can use MinIO or an equivalent compatible service. Mailpit is for local development. Integration tests select `test` and obtain their database configuration from Testcontainers.
+
+## Verify user profiles manually
+
+Sign in and open `/settings/profile`. Edit the profile and upload a JPEG or PNG avatar and cover. Open `/profile` and reload to verify persistence. Set the profile to Public in `/settings/privacy`, then open `/u/USERNAME` and search for it at `/discover` in a separate anonymous window. Change visibility to Registered users or Private and repeat the check. For deactivation, use a separate test account in `/settings/account`, confirm with its current password, and verify that it cannot sign back in. [Profile contract](docs/profile-contract.md)
 
 ## Initialize the first administrator
 
@@ -72,7 +81,7 @@ npm run format:check
 npm run build
 ```
 
-For browser tests, use a fresh, separate Compose project and an ignored `.local/e2e.env` with its own PostgreSQL password and ports. Use `FRONTEND_PORT=3300`, `BACKEND_PORT=8380`, `POSTGRES_PORT=55432`, `MAILPIT_WEB_PORT=8325`, and `MAILPIT_SMTP_PORT=1125`. The tests create unique accounts and invoke the bootstrap command only against the named isolated test project. Choose a new project name with the `creatorhub-e2e-` prefix for each full run.
+For browser tests, use a fresh, separate Compose project and an ignored `.local/e2e.env` with its own PostgreSQL password and ports. Use `FRONTEND_PORT=3300`, `BACKEND_PORT=8380`, `POSTGRES_PORT=55432`, `MAILPIT_WEB_PORT=8325`, `MAILPIT_SMTP_PORT=1125`, `CREATORHUB_MEDIA_PORT=19000` and `CREATORHUB_MEDIA_ENV_FILE=.local/e2e-media.env`. Generate that separate credential file with `java scripts/GenerateDevMediaCredentials.java .local/e2e-media.env`. The tests use isolated accounts and object storage. Choose a new project name with the `creatorhub-e2e-` prefix for each full run.
 
 ```sh
 docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac up -d --build --wait
@@ -85,7 +94,7 @@ cd ..
 docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac down
 ```
 
-In PowerShell, use `$env:CREATORHUB_E2E_BOOTSTRAP_PROJECT='creatorhub-e2e-rbac'`. To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The authentication-only suite can target alternate endpoints using `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`. The authorization journey requires the isolated loopback ports above.
+In PowerShell, use `$env:CREATORHUB_E2E_BOOTSTRAP_PROJECT='creatorhub-e2e-rbac'`. To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The authentication-only suite can target alternate endpoints using `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`. The authorization and profile journeys require the isolated loopback ports above.
 
 ## Design and roadmap
 

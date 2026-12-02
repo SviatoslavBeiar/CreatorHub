@@ -404,6 +404,84 @@ class AuthenticationFlowTest {
         assertThat(identity.convert(jwt).getAuthorities()).extracting("authority").containsExactly("ROLE_USER");
     }
 
+    @Test
+    void deactivationRequiresConfirmationAndPasswordAndRevokesAuthentication() throws Exception {
+        Browser browser = browser();
+        String email = active(browser);
+        String username = email.substring(0, email.indexOf('@'));
+        Grant grant = login(browser, email, PASSWORD);
+        UUID user = UUID.fromString(decoder.decode(grant.access()).getSubject());
+        jdbc.sql("update user_profiles set visibility = 'PUBLIC' where user_id = ?").param(user).update();
+        mvc.perform(get("/api/v1/users/" + username)).andExpect(status().isOk());
+
+        mvc.perform(deactivation(browser, grant, PASSWORD, false)).andExpect(status().isBadRequest());
+        mvc.perform(deactivation(browser, grant, "incorrect password", true)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("invalid_current_password"));
+        mvc.perform(get(API + "/me").header(AUTHORIZATION, "Bearer " + grant.access())).andExpect(status().isOk());
+
+        mvc.perform(deactivation(browser, grant, PASSWORD, true)).andExpect(status().isNoContent())
+                .andExpect(header().string(SET_COOKIE, org.hamcrest.Matchers.containsString("Max-Age=0")));
+        assertUnauthorized(grant.access());
+        assertThat(refresh(browser, grant.refresh()).getResponse().getStatus()).isEqualTo(401);
+        perform(browser, "/login", credentials(email, PASSWORD)).andExpect(status().isUnauthorized());
+        perform(browser, "/forgot-password", Map.of("email", email)).andExpect(status().isAccepted());
+        assertThat(recovery).doesNotContainKey(email);
+        mvc.perform(get("/api/v1/users/" + username)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/users/search").param("q", username)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        assertThat(jdbc.sql("select status from users where id = ?").param(user).query(String.class).single())
+                .isEqualTo("DEACTIVATED");
+        assertThat(jdbc.sql("""
+                select count(*) from audit_logs where action = 'USER_DEACTIVATED'
+                  and target_id = :user and actor_user_id = :user
+                """).param("user", user).query(Long.class).single()).isOne();
+    }
+
+    @Test
+    void simultaneousAdministratorDeactivationPreservesOneUsableAdministrator() throws Exception {
+        Browser firstBrowser = browser();
+        Browser secondBrowser = browser();
+        String firstEmail = active(firstBrowser);
+        String secondEmail = active(secondBrowser);
+        jdbc.sql("""
+                insert into user_roles (user_id, role_id)
+                select u.id, r.id from users u cross join roles r
+                where u.email in (?, ?) and r.name = 'ADMIN'
+                """).params(firstEmail, secondEmail).update();
+        Grant first = login(firstBrowser, firstEmail, PASSWORD);
+        Grant second = login(secondBrowser, secondEmail, PASSWORD);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var one = workers.submit(() -> deactivateWhenReady(start, firstBrowser, first));
+            var two = workers.submit(() -> deactivateWhenReady(start, secondBrowser, second));
+            start.countDown();
+            assertThat(List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(204, 409);
+        }
+        assertThat(jdbc.sql("select count(*) from users where email in (?, ?) and status = 'ACTIVE'")
+                .params(firstEmail, secondEmail).query(Long.class).single()).isOne();
+        jdbc.sql("""
+                delete from user_roles ur using users u, roles r
+                where ur.user_id=u.id and ur.role_id=r.id and u.email in (?, ?) and r.name='ADMIN'
+                """).params(firstEmail, secondEmail).update();
+    }
+
+    private int deactivateWhenReady(CountDownLatch start, Browser browser, Grant grant) throws Exception {
+        assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+        var result = mvc.perform(deactivation(browser, grant, PASSWORD, true)).andReturn();
+        if (result.getResponse().getStatus() == 409) {
+            assertThat(response(result).path("code").asString()).isEqualTo("last_administrator");
+        }
+        return result.getResponse().getStatus();
+    }
+
+    private MockHttpServletRequestBuilder deactivation(Browser browser, Grant grant, String password, boolean confirmed) {
+        return csrf(post("/api/v1/users/me/deactivate"), browser)
+                .header(AUTHORIZATION, "Bearer " + grant.access())
+                .contentType("application/json")
+                .content(json.writeValueAsString(Map.of("currentPassword", password, "confirmed", confirmed)));
+    }
+
     private String signFixture(JWTClaimsSet claims, String keyId, String issuer, String audience, Instant issued, Instant expires)
             throws Exception {
         JwtClaimsSet fixture = JwtClaimsSet.builder().issuer(issuer).audience(List.of(audience)).subject(claims.getSubject())

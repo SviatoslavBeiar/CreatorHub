@@ -1,6 +1,6 @@
 # PostgreSQL schema
 
-Phase 03 deploys ten application tables in `public` for accounts, roles, profiles, authentication records, restrictions, and audit history. Sections marked planned describe tables and constraints for later phases.
+Phase 04 deploys twelve application tables in `public` for accounts, profiles, social links, profile media, authentication, and administration. Sections marked planned describe future work.
 
 ## Conventions and migrations
 
@@ -61,7 +61,27 @@ erDiagram
 
 Subject and actor FKs use RESTRICT to preserve security history. The restriction record, user status, session revocation and audit insert share a transaction. Expired suspensions remain in history and may be closed by a subsequent mutation. Removing security history or its users requires an explicit operational retention decision. Rollback of this migration would delete security history and is unsuitable for a deployed database with events.
 
-## Creators and discovery (planned)
+## User profiles and media (implemented)
+
+Changeset `007-user-profiles` backfills missing profiles from usernames and extends `user_profiles` with location, visibility, and optional avatar and cover IDs. Existing and new profiles start as PRIVATE. The unique normalized username still belongs to `users`. Existing credentials, restrictions, roles, and session records are retained.
+
+| Table | Ownership and constraints |
+| --- | --- |
+| `user_social_links` | An ordered HTTPS link list for each profile. Profile key, position, and URL constraints prevent orphans, invalid order positions, and duplicate links. |
+| `media_assets` | Owner UUID, generated object key, purpose, output content type, size, width, height, readiness and timestamp. Composite profile FKs ensure that a profile references its own media. Image bytes live in object storage. |
+
+```mermaid
+erDiagram
+    users ||--o| user_profiles : owns
+    user_profiles ||--o{ user_social_links : lists
+    users ||--o{ media_assets : owns
+    user_profiles o|--o| media_assets : avatar
+    user_profiles o|--o| media_assets : cover
+```
+
+Discovery applies visibility and effective status before paging and uses normalized username then UUID for stable sorting. Current media references are checked before serving an image. The S3 object write and PostgreSQL transaction use compensation on rollback and cleanup after commit. [Profile contract](profile-contract.md)
+
+## Creator profiles and discovery (planned)
 
 ```mermaid
 erDiagram

@@ -41,7 +41,11 @@ class AdminDirectory {
     private static final String ACCOUNT_COLUMNS = """
             select u.id, u.username, coalesce(p.display_name, u.username) as display_name, u.created_at,
                    %s as status,
-                   u.status = 'ACTIVE' or exists (select 1 from account_restrictions ar where ar.user_id = u.id) as verified,
+                   (u.status = 'ACTIVE'
+                    or exists (select 1 from account_restrictions ar where ar.user_id = u.id)
+                    or (u.status = 'DEACTIVATED' and exists (
+                        select 1 from audit_logs l where l.target_id = u.id and l.action = 'USER_DEACTIVATED'
+                    ))) as verified,
                    array(select r.name from user_roles ur join roles r on r.id = ur.role_id
                          where ur.user_id = u.id) as assigned_roles
             """.formatted(EFFECTIVE_STATUS);

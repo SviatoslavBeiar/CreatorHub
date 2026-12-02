@@ -11,18 +11,18 @@ flowchart LR
 
 ## Module ownership
 
-Packages under `com.creatorhub` use the names below. The implemented modules are `user`, `auth`, `admin`, and the account workflows in `moderation`. Health and shared runtime configuration sit outside the business modules.
+Packages under `com.creatorhub` use the names below. The implemented modules are `user`, `auth`, `admin`, and the account and profile workflows in `moderation` and `media`. Health and shared runtime configuration sit outside the business modules.
 
 | Package | Owns |
 | --- | --- |
 | `auth` | Registration, credential workflows, verification, session rotation and token revocation. Consumes the account and role API from `user`. |
-| `user` | Accounts, password hash persistence, profiles, roles, and account status. |
+| `user` | Accounts, roles, profile editing, privacy, discovery and access to current profile images. |
 | `creator` | Creator profile, monetization eligibility, categories and follows. |
 | `membership` | Membership tiers, benefits and immutable price revisions. |
 | `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
 | `billing` | Provider account references, Checkout, financial records, and settlement reconciliation. |
 | `post` | Creator publishing, audiences, tags and post attachments. |
-| `media` | Storage metadata, upload lifecycle and access to stored assets. |
+| `media` | Bounded profile image decoding, image metadata and private S3-compatible object storage. Other asset workflows remain planned. |
 | `community` | Comments, reactions and bookmarks. Enforces the post's access policy. |
 | `notification` | Delivery preferences, notifications and dispatch. |
 | `analytics` | Derived metrics from approved module data. |
@@ -35,6 +35,7 @@ Packages under `com.creatorhub` use the names below. The implemented modules are
 - Cross-module calls use a narrow API with UUIDs or immutable values. Keep JPA associations inside one module. A cross-module database foreign key protects integrity without introducing a JPA association across modules.
 - ArchUnit checks dependency cycles, persistence isolation and HTTP-layer rules. Shared infrastructure depends on neither domain entities nor business packages.
 - Administration calls the owning modules to change roles and status or to revoke sessions. Administrative list and detail queries use read-only projections over account data. The account row lock orders those changes with authentication writes. A transaction-scoped PostgreSQL advisory lock serializes the small set of commands that affect administrator availability. [Authorization contract](authorization-contract.md)
+- Profile and image authorization belongs to the user module. The media module handles bytes and metadata behind a small storage boundary. Account deactivation belongs to authentication and shares the administrator lock and audit writer. [Profile contract](profile-contract.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime
