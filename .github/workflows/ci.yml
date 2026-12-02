@@ -59,19 +59,4 @@ jobs:
           java-version: '25'
       - name: Verify frontend and API connectivity
         shell: bash
-        run: |
-          POSTGRES_PASSWORD=$(openssl rand -hex 24)
-          echo "::add-mask::$POSTGRES_PASSWORD"
-          export POSTGRES_PASSWORD
-          java scripts/GenerateDevAuthKeys.java
-          CREATORHUB_BACKEND_USER="$(id -u):$(id -g)"
-          export CREATORHUB_BACKEND_USER
-          cleanup() {
-            docker compose logs --no-color
-            docker compose down --volumes
-          }
-          trap cleanup EXIT
-          docker compose config --quiet
-          docker compose up --build --wait --wait-timeout 180
-          curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ | grep -F CreatorHub
-          curl --fail --silent --show-error http://127.0.0.1:3000/api/health | jq --exit-status '. == {status: "UP"}'
+        run: bash scripts/verify-compose.sh
