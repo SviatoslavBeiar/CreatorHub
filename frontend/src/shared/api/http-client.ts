@@ -9,8 +9,43 @@ export async function requestJson(
   path: `/${string}`,
   options: RequestInit = {},
 ): Promise<unknown> {
+  const response = await request(
+    path,
+    `application/json, ${problemMediaType}`,
+    options,
+  );
+  if (
+    response.status === 204 ||
+    (response.status === 202 && !response.headers.get('content-type'))
+  ) {
+    return undefined;
+  }
+  return response.json();
+}
+
+export async function requestImage(
+  path: `/${string}`,
+  options: RequestInit = {},
+) {
+  const response = await request(path, `image/jpeg, ${problemMediaType}`, {
+    ...options,
+    redirect: 'error',
+  });
+  if (
+    response.headers.get('content-type')?.split(';')[0]?.trim() !== 'image/jpeg'
+  ) {
+    throw new Error('Unexpected image response.');
+  }
+  return response.blob();
+}
+
+async function request(
+  path: `/${string}`,
+  accept: string,
+  options: RequestInit,
+) {
   const headers = new Headers(options.headers);
-  headers.set('Accept', `application/json, ${problemMediaType}`);
+  headers.set('Accept', accept);
 
   const timeout = AbortSignal.timeout(apiConfig.timeoutMs);
   const signal = options.signal
@@ -38,13 +73,7 @@ export async function requestJson(
     throw new ApiError(response.status, problem);
   }
 
-  if (
-    response.status === 204 ||
-    (response.status === 202 && !response.headers.get('content-type'))
-  ) {
-    return undefined;
-  }
-  return response.json();
+  return response;
 }
 
 async function readProblemBody(response: Response): Promise<unknown> {

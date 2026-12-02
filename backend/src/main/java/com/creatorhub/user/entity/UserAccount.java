@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserStatus;
+import com.creatorhub.user.UsernamePolicy;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -103,6 +104,13 @@ public class UserAccount {
         passwordHash = validatedHash(encodedPassword);
     }
 
+    public void rename(String normalized) {
+        if (!UsernamePolicy.isAssignable(normalized)) {
+            throw new IllegalArgumentException("Invalid username assignment.");
+        }
+        username = normalized;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }
@@ -151,6 +159,14 @@ public class UserAccount {
         }
         status = next;
         suspendedUntil = endsAt;
+    }
+
+    public void deactivate(Instant now) {
+        if (effectiveStatus(now) != UserStatus.ACTIVE) {
+            throw new IllegalStateException("Only an active account can be deactivated.");
+        }
+        status = UserStatus.DEACTIVATED;
+        suspendedUntil = null;
     }
 
     public UUID getId() {

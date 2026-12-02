@@ -22,6 +22,7 @@ export const auditActions = [
   'USER_SUSPENDED',
   'USER_BANNED',
   'USER_RESTORED',
+  'USER_DEACTIVATED',
   'ACCOUNT_RESTRICTION_REVOKED',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];

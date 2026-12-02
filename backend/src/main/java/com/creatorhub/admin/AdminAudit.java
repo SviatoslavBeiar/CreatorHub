@@ -1,6 +1,5 @@
 package com.creatorhub.admin;
 
-import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -11,6 +10,7 @@ import java.util.UUID;
 import com.creatorhub.admin.AdminApi.AuditAction;
 import com.creatorhub.admin.AdminApi.AuditEvent;
 import com.creatorhub.admin.AdminApi.Page;
+import com.creatorhub.shared.audit.AccountAuditWriter;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -23,19 +23,16 @@ class AdminAudit {
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
+    private final AccountAuditWriter writer;
 
-    AdminAudit(JdbcClient jdbc, ObjectMapper json) {
+    AdminAudit(JdbcClient jdbc, ObjectMapper json, AccountAuditWriter writer) {
         this.jdbc = jdbc;
         this.json = json;
+        this.writer = writer;
     }
 
     void append(UUID actor, AuditAction action, UUID user, Instant at, Map<String, Object> metadata) {
-        jdbc.sql("""
-                insert into audit_logs (id, actor_user_id, action, target_type, target_id, metadata, created_at)
-                values (:id, :actor, :action, 'USER', :target, cast(:metadata as jsonb), :now)
-                """).param("id", UUID.randomUUID()).param("actor", actor, Types.OTHER).param("action", action.name())
-                .param("target", user).param("metadata", json.writeValueAsString(metadata))
-                .param("now", at.atOffset(ZoneOffset.UTC)).update();
+        writer.append(actor, action.name(), user, at, metadata);
     }
 
     boolean wasBootstrapped() {

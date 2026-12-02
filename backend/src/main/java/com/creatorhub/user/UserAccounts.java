@@ -60,7 +60,7 @@ public class UserAccounts {
         var role = roles.findByName(GlobalRole.USER).orElseThrow();
         UserAccount user = users.saveAndFlush(UserAccount.register(email, username, passwordHash, role));
         profiles.save(new UserProfile(user, displayName, null));
-        return snapshot(user, displayName);
+        return snapshot(user, displayName, null);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -71,6 +71,11 @@ public class UserAccounts {
     @Transactional(propagation = Propagation.MANDATORY)
     public void changePassword(UUID id, String hash) {
         users.findById(id).orElseThrow().changePassword(hash);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deactivate(UUID id, Instant now) {
+        users.findById(id).orElseThrow().deactivate(now);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -100,18 +105,18 @@ public class UserAccounts {
     }
 
     private Account snapshot(UserAccount entity) {
-        String display = profiles.findByUserId(entity.getId()).map(UserProfile::getDisplayName)
-                .orElseGet(entity::getUsername);
-        return snapshot(entity, display);
+        var profile = profiles.findByUserId(entity.getId());
+        return snapshot(entity, profile.map(UserProfile::getDisplayName).orElseGet(entity::getUsername),
+                profile.map(UserProfile::getAvatarId).orElse(null));
     }
 
-    private Account snapshot(UserAccount user, String displayName) {
+    private Account snapshot(UserAccount user, String displayName, UUID avatarId) {
         return new Account(user.getId(), user.getEmail(), user.getUsername(), displayName, user.getPasswordHash(),
-                user.getRoles(), user.effectiveStatus(clock.instant()), user.getCreatedAt());
+                user.getRoles(), user.effectiveStatus(clock.instant()), user.getCreatedAt(), ProfileAccess.mediaUrl(avatarId));
     }
 
     public record Account(UUID id, String email, String username, String displayName, String passwordHash,
-                          Set<GlobalRole> roles, UserStatus status, Instant createdAt) {
+                          Set<GlobalRole> roles, UserStatus status, Instant createdAt, String avatarUrl) {
         @Override
         public String toString() {
             return "Account[id=" + id + "]";

@@ -20,8 +20,15 @@ import {
   VerifyEmailPage,
 } from '@/pages/auth-pages';
 import { HealthPage } from '@/pages/health-page';
+import { DiscoverPeoplePage } from '@/pages/discover-people-page';
 import { LandingPage } from '@/pages/landing-page';
 import { NotFoundPage } from '@/pages/not-found-page';
+import { PersonalProfilePage, PublicProfilePage } from '@/pages/profile-pages';
+import {
+  AccountSettingsPage,
+  PrivacySettingsPage,
+  ProfileSettingsPage,
+} from '@/pages/profile-settings-pages';
 
 export const routes: RouteObject[] = [
   {
@@ -32,6 +39,8 @@ export const routes: RouteObject[] = [
       { path: 'status', element: <HealthPage /> },
       { path: 'verify-email', element: <VerifyEmailPage /> },
       { path: 'reset-password', element: <ResetPasswordPage /> },
+      { path: 'u/:username', element: <PublicProfilePage /> },
+      { path: 'discover', element: <DiscoverPeoplePage /> },
       {
         element: <GuestRoutes />,
         children: [
@@ -44,6 +53,10 @@ export const routes: RouteObject[] = [
         element: <ProtectedRoutes />,
         children: [
           { path: 'dashboard', element: <DashboardPage /> },
+          { path: 'profile', element: <PersonalProfilePage /> },
+          { path: 'settings/profile', element: <ProfileSettingsPage /> },
+          { path: 'settings/privacy', element: <PrivacySettingsPage /> },
+          { path: 'settings/account', element: <AccountSettingsPage /> },
           { path: 'settings/security', element: <SecurityPage /> },
           { path: 'settings/sessions', element: <SessionsPage /> },
           {

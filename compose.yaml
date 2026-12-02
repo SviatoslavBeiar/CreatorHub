@@ -29,9 +29,45 @@ services:
       - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
 
+  storage:
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    env_file:
+      - path: ${CREATORHUB_MEDIA_ENV_FILE:-.local/media.env}
+        required: false
+    environment:
+      S3_BUCKET: ${CREATORHUB_MEDIA_BUCKET:-creatorhub-profile-media}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        test -n "$${AWS_ACCESS_KEY_ID:-}" && test -n "$${AWS_SECRET_ACCESS_KEY:-}" || {
+          echo "Generate development storage credentials with scripts/GenerateDevMediaCredentials.java." >&2
+          exit 1
+        }
+        exec weed mini -dir=/data -ip=storage -ip.bind=0.0.0.0 -admin.ui=false -webdav=false -s3.autoCreateBucket=false -master.telemetry=false
+    ports:
+      - "127.0.0.1:${CREATORHUB_MEDIA_PORT:-9000}:8333"
+    volumes:
+      - profile-media:/data
+    networks:
+      - object-storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl --fail --silent --head --max-time 3 --aws-sigv4 aws:amz:us-east-1:s3
+          --user "$$AWS_ACCESS_KEY_ID:$$AWS_SECRET_ACCESS_KEY"
+          "http://127.0.0.1:8333/$$S3_BUCKET" > /dev/null
+      interval: 5s
+      start_period: 15s
+      timeout: 4s
+      retries: 12
+
   backend:
     build: ./backend
     user: ${CREATORHUB_BACKEND_USER:-10001:10001}
+    env_file:
+      - path: ${CREATORHUB_MEDIA_ENV_FILE:-.local/media.env}
+        required: false
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-creatorhub}
@@ -58,6 +94,12 @@ services:
       CREATORHUB_AUTHORIZATION_MAX_PAGE_SIZE: ${CREATORHUB_AUTHORIZATION_MAX_PAGE_SIZE:-100}
       CREATORHUB_AUTH_PRIVATE_KEY: file:/run/creatorhub-keys/private.pem
       CREATORHUB_AUTH_PUBLIC_KEY: file:/run/creatorhub-keys/public.pem
+      CREATORHUB_MEDIA_ENDPOINT: http://storage:8333
+      CREATORHUB_MEDIA_BUCKET: ${CREATORHUB_MEDIA_BUCKET:-creatorhub-profile-media}
+      CREATORHUB_MEDIA_MAX_AVATAR_BYTES: ${CREATORHUB_MEDIA_MAX_AVATAR_BYTES:-5242880}
+      CREATORHUB_MEDIA_MAX_COVER_BYTES: ${CREATORHUB_MEDIA_MAX_COVER_BYTES:-10485760}
+      CREATORHUB_MEDIA_MAX_DIMENSION: ${CREATORHUB_MEDIA_MAX_DIMENSION:-7000}
+      CREATORHUB_MEDIA_MAX_PIXELS: ${CREATORHUB_MEDIA_MAX_PIXELS:-24000000}
     volumes:
       - type: bind
         source: ${AUTH_KEY_DIRECTORY:-./.local/auth-keys}
@@ -67,10 +109,15 @@ services:
           create_host_path: false
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    networks:
+      - default
+      - object-storage
     depends_on:
       postgres:
         condition: service_healthy
       mailpit:
+        condition: service_healthy
+      storage:
         condition: service_healthy
 
   frontend:
@@ -83,3 +130,7 @@ services:
 
 volumes:
   postgres-data:
+  profile-media:
+
+networks:
+  object-storage:

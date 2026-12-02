@@ -160,6 +160,10 @@ test('real account authorization, administrative operations and moderator bounda
       await adminContext.clearCookies();
       adminAccess = await login(adminPage, administrator);
       expect(adminAccess.user.roles).toContain('ADMIN');
+      const lastAdministrator = await write(adminPage.request, `${api}/users/me/deactivate`,
+        { confirmed: true, currentPassword: administrator.password }, { bearer: adminAccess.accessToken });
+      expect(lastAdministrator.status()).toBe(409);
+      expect((await lastAdministrator.json()).code).toBe('last_administrator');
       await createFixture(moderatorPage.request, moderator);
       moderatorId = (await login(moderatorPage, moderator)).user.id;
 

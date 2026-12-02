@@ -147,7 +147,7 @@ async function csrf(): Promise<string> {
 }
 
 type WriteOptions = {
-  method?: 'POST' | 'PUT' | 'DELETE';
+  method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   payload?: object;
   token?: string;
 };
@@ -162,12 +162,18 @@ export async function writeWithCsrf(
 ): Promise<unknown> {
   const send = async () => {
     const headers = new Headers({ 'X-XSRF-TOKEN': await csrf() });
-    if (payload) headers.set('Content-Type', 'application/json');
+    let body: BodyInit | undefined;
+    if (payload instanceof FormData) {
+      body = payload;
+    } else if (payload) {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(payload);
+    }
     if (token) headers.set('Authorization', `Bearer ${token}`);
     return requestJson(path, {
       method,
       headers,
-      body: payload ? JSON.stringify(payload) : undefined,
+      body,
     });
   };
   return withBrowserAuthLock(async () => {

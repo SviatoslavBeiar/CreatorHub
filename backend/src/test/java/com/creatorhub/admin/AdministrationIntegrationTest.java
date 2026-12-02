@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.creatorhub.auth.mail.AuthMail;
 import com.creatorhub.auth.security.AccessIdentity;
+import com.creatorhub.user.AccountAuthorityLock;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,7 +79,7 @@ class AdministrationIntegrationTest {
     @Autowired PasswordEncoder passwords;
     @Autowired JwtDecoder decoder;
     @Autowired AccessIdentity identity;
-    @Autowired AdminWriteLock writeLock;
+    @Autowired AccountAuthorityLock writeLock;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean Clock clock;
     @MockitoBean AuthMail mail;

@@ -30,9 +30,19 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Validated Compose and upgraded the existing runtime through `006-authorization`. The app database records and named volume were preserved, all services started, and same-origin health, CSRF and protected-route HTTP checks passed. The runtime has no administrator assignment from verification.
 - Before a public deployment, define audit retention and database access controls. During staffed use, keep an approved operator recovery procedure. Phase 04 remains planned.
 
-## Phase 04. User Profiles
+## Phase 04. User Profiles (locally verified)
 
-Implement authenticated profile editing and public profile visibility controls. Creator onboarding and paid features are later phases.
+- Implemented profile editing, public profiles, social links, visibility-aware discovery, and profile, privacy, and account settings. [Profile contract](docs/profile-contract.md)
+- Added private S3-compatible avatar and cover storage, bounded JPEG and PNG decoding, MIME consistency checks, image re-encoding, and privacy-checked delivery. Password-confirmed deactivation revokes sessions and protects the last usable administrator.
+- Maven verification and Java 25 packaging passed. All 81 backend tests passed, including 67 PostgreSQL tests. Three of the integration tests also used real SeaweedFS object storage. Frontend type checking, ESLint, formatting, all 49 Vitest tests, and the production build passed. No tests failed or skipped in the final suites.
+- All five Chrome Playwright journeys passed on isolated services, including the Phase 02 and 03 regressions, profile editing and media, and last-administrator protection and deactivation. The isolated browser stacks were stopped with volumes retained.
+- Standalone Java on port 8081 and Vite on port 5173 passed live Mailpit, JWT, profile writes, multipart upload, and privacy checks. Temporary application processes were stopped.
+- Upgraded the existing runtime through `007-user-profiles`. The PostgreSQL volume and existing account, role, and audit records matched the pre-upgrade snapshot. The application and storage are healthy. Anonymous bucket listing returned 403, and profile and media smoke tests passed through Nginx. The smoke account was deactivated and its uploaded image removed.
+- Production still needs retention and reconciliation procedures for audit history and any orphaned objects. Profile downloads already held by a viewer can persist after a visibility change. Phase 05 remains planned.
+
+## Phase 05. Creator Profiles
+
+Creator onboarding and creator-specific public profiles follow user profiles.
 
 ## Later. Billing and payouts
 

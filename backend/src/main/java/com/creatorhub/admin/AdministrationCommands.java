@@ -18,6 +18,7 @@ import com.creatorhub.admin.AdminApi.RoleReplacement;
 import com.creatorhub.admin.AdminApi.Suspension;
 import com.creatorhub.admin.AdminApi.UserDetail;
 import com.creatorhub.auth.AuthSessions;
+import com.creatorhub.user.AccountAuthorityLock;
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserAccounts.Account;
@@ -33,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AdministrationCommands {
 
-    private final AdminWriteLock writeLock;
+    private final AccountAuthorityLock writeLock;
     private final UserAccounts accounts;
     private final AuthSessions sessions;
     private final AccountRestrictionHistory restrictions;
@@ -41,7 +42,7 @@ public class AdministrationCommands {
     private final AdministrationQueries queries;
     private final Clock clock;
 
-    AdministrationCommands(AdminWriteLock writeLock, UserAccounts accounts, AuthSessions sessions,
+    AdministrationCommands(AccountAuthorityLock writeLock, UserAccounts accounts, AuthSessions sessions,
                            AccountRestrictionHistory restrictions, AdminAudit audit, AdministrationQueries queries,
                            Clock clock) {
         this.writeLock = writeLock;

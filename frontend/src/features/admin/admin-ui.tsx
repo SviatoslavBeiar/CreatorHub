@@ -60,6 +60,7 @@ const actionNames: Record<AuditAction, string> = {
   USER_SUSPENDED: 'Account suspended',
   USER_BANNED: 'Account banned',
   USER_RESTORED: 'Account restored',
+  USER_DEACTIVATED: 'Account deactivated',
   ACCOUNT_RESTRICTION_REVOKED: 'Restriction revoked',
 };
 

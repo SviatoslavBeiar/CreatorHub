@@ -5,25 +5,11 @@ import { useAuth } from '@/features/auth/auth-context';
 import { messageFor } from '@/features/auth/auth-fields';
 import type { Account } from '@/features/auth/auth-api';
 import { canAccessWorkspace } from '@/features/auth/workspace-access';
+import { ProfileImageView } from '@/features/profile/profile-images';
 import { Button } from './button';
 import { FeedbackMessage } from './feedback-message';
 import { Wordmark } from './public-layout';
 import { ThemeToggle } from './theme-toggle';
-
-export function Avatar({ name }: { name: string }) {
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => [...part][0])
-    .join('')
-    .toUpperCase();
-  return (
-    <span className="avatar" aria-hidden="true">
-      {initials || 'C'}
-    </span>
-  );
-}
 
 export function AppLayout({ user }: { user: Account }) {
   const { state, store } = useAuth();
@@ -65,7 +51,12 @@ export function AppLayout({ user }: { user: Account }) {
               aria-controls="account-actions"
               onClick={() => setMenu((open) => !open)}
             >
-              <Avatar name={user.displayName} />
+              <ProfileImageView
+                url={user.avatarUrl}
+                purpose="avatar"
+                name={user.displayName}
+                decorative
+              />
               <span>{user.displayName}</span>
             </Button>
             {menu && (
@@ -74,6 +65,12 @@ export function AppLayout({ user }: { user: Account }) {
                   {user.displayName}
                   <small>@{user.username}</small>
                 </p>
+                <Link to="/profile" onClick={() => setMenu(false)}>
+                  View profile
+                </Link>
+                <Link to="/settings/account" onClick={() => setMenu(false)}>
+                  Account management
+                </Link>
                 <Link to="/settings/security" onClick={() => setMenu(false)}>
                   Security settings
                 </Link>
@@ -96,8 +93,13 @@ export function AppLayout({ user }: { user: Account }) {
       <aside className="app-sidebar">
         <nav aria-label="Account navigation">
           <NavLink to="/dashboard">Dashboard</NavLink>
+          <NavLink to="/profile">My profile</NavLink>
+          <NavLink to="/discover">Discover people</NavLink>
+          <NavLink to="/settings/profile">Profile settings</NavLink>
+          <NavLink to="/settings/privacy">Privacy settings</NavLink>
           <NavLink to="/settings/security">Security settings</NavLink>
           <NavLink to="/settings/sessions">Active sessions</NavLink>
+          <NavLink to="/settings/account">Account management</NavLink>
         </nav>
         {canAccessWorkspace(state, 'admin') && (
           <nav aria-label="Administration navigation">

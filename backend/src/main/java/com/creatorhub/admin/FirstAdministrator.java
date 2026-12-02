@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.creatorhub.auth.AuthSessions;
+import com.creatorhub.user.AccountAuthorityLock;
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserStatus;
@@ -26,13 +27,13 @@ class FirstAdministrator implements ApplicationRunner {
 
     private final ApplicationContext context;
     private final Environment environment;
-    private final AdminWriteLock writeLock;
+    private final AccountAuthorityLock writeLock;
     private final UserAccounts accounts;
     private final AuthSessions sessions;
     private final AdminAudit audit;
     private final Clock clock;
 
-    FirstAdministrator(ApplicationContext context, Environment environment, AdminWriteLock writeLock,
+    FirstAdministrator(ApplicationContext context, Environment environment, AccountAuthorityLock writeLock,
                        UserAccounts accounts, AuthSessions sessions, AdminAudit audit, Clock clock) {
         this.context = context;
         this.environment = environment;

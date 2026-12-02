@@ -36,6 +36,7 @@ public class SecurityConfiguration {
     private static final String AUTH = "/api/v1/auth";
     private static final String ADMIN = "/api/v1/admin";
     private static final String MODERATION = "/api/v1/moderation";
+    private static final String USERS = "/api/v1/users";
     private static final Set<String> SAFE = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
     @Bean
@@ -91,6 +92,13 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, AUTH + "/me", AUTH + "/sessions").authenticated()
                         .requestMatchers(HttpMethod.DELETE, AUTH + "/sessions/*").authenticated()
                         .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
+                        .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, USERS + "/me/profile").authenticated()
+                        .requestMatchers(HttpMethod.POST, USERS + "/me/deactivate", USERS + "/me/avatar",
+                                USERS + "/me/cover").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, USERS + "/me/avatar", USERS + "/me/cover").authenticated()
+                        .requestMatchers(HttpMethod.GET, USERS + "/search", USERS + "/{username}",
+                                USERS + "/by-username/{username}", USERS + "/media/{mediaId}").permitAll()
                         .requestMatchers(HttpMethod.GET, ADMIN + "/overview", ADMIN + "/users", ADMIN + "/users/*",
                                 ADMIN + "/users/*/roles", ADMIN + "/audit-logs").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, ADMIN + "/users/*/roles").hasRole("ADMIN")
