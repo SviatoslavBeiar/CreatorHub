@@ -20,10 +20,25 @@ import {
   VerifyEmailPage,
 } from '@/pages/auth-pages';
 import { HealthPage } from '@/pages/health-page';
+import {
+  CreatorDiscoveryPage,
+  FollowingPage,
+} from '@/pages/creator-discovery-pages';
+import {
+  BecomeCreatorPage,
+  CreatorOnboardingPage,
+} from '@/pages/creator-onboarding-pages';
+import {
+  CreatorStudioPage,
+  CreatorStudioPreviewPage,
+  CreatorStudioProfilePage,
+  CreatorStudioRoutes,
+} from '@/pages/creator-studio-pages';
 import { DiscoverPeoplePage } from '@/pages/discover-people-page';
 import { LandingPage } from '@/pages/landing-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { PersonalProfilePage, PublicProfilePage } from '@/pages/profile-pages';
+import { PublicCreatorPage } from '@/pages/public-creator-page';
 import {
   AccountSettingsPage,
   PrivacySettingsPage,
@@ -41,6 +56,9 @@ export const routes: RouteObject[] = [
       { path: 'reset-password', element: <ResetPasswordPage /> },
       { path: 'u/:username', element: <PublicProfilePage /> },
       { path: 'discover', element: <DiscoverPeoplePage /> },
+      { path: 'become-a-creator', element: <BecomeCreatorPage /> },
+      { path: 'c/:slug', element: <PublicCreatorPage /> },
+      { path: 'discover/creators', element: <CreatorDiscoveryPage /> },
       {
         element: <GuestRoutes />,
         children: [
@@ -54,11 +72,22 @@ export const routes: RouteObject[] = [
         children: [
           { path: 'dashboard', element: <DashboardPage /> },
           { path: 'profile', element: <PersonalProfilePage /> },
+          { path: 'creator/onboarding', element: <CreatorOnboardingPage /> },
+          { path: 'following', element: <FollowingPage /> },
           { path: 'settings/profile', element: <ProfileSettingsPage /> },
           { path: 'settings/privacy', element: <PrivacySettingsPage /> },
           { path: 'settings/account', element: <AccountSettingsPage /> },
           { path: 'settings/security', element: <SecurityPage /> },
           { path: 'settings/sessions', element: <SessionsPage /> },
+          {
+            path: 'studio',
+            element: <CreatorStudioRoutes />,
+            children: [
+              { index: true, element: <CreatorStudioPage /> },
+              { path: 'profile', element: <CreatorStudioProfilePage /> },
+              { path: 'preview', element: <CreatorStudioPreviewPage /> },
+            ],
+          },
           {
             path: 'admin',
             element: <WorkspaceRoutes workspace="admin" />,

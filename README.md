@@ -1,6 +1,6 @@
 # CreatorHub
 
-CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, profile editing and discovery, private image storage, and role-based administration. PostgreSQL 18 and Liquibase own relational persistence.
+CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, personal profiles, creator onboarding and publishing, creator discovery and free following, private image storage, and role-based administration. PostgreSQL 18 and Liquibase own relational persistence.
 
 ## Start with Docker Compose
 
@@ -49,6 +49,10 @@ Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mo
 ## Verify user profiles manually
 
 Sign in and open `/settings/profile`. Edit the profile and upload a JPEG or PNG avatar and cover. Open `/profile` and reload to verify persistence. Set the profile to Public in `/settings/privacy`, then open `/u/USERNAME` and search for it at `/discover` in a separate anonymous window. Change visibility to Registered users or Private and repeat the check. For deactivation, use a separate test account in `/settings/account`, confirm with its current password, and verify that it cannot sign back in. [Profile contract](docs/profile-contract.md)
+
+## Verify creator flows manually
+
+Sign in with a verified test account and open `/become-a-creator`. Complete onboarding to create a draft, then edit its text, categories, links and images at `/studio/profile`. Open the private preview at `/studio/preview` and choose Publish creator page. Open `/c/SLUG` in a separate window and find it at `/discover/creators`. Sign in with a separate eligible account to follow the page, then check `/following` and the creator's follower count. Withdraw the page to confirm anonymous reads, search and direct media no longer return it. The same Docker, Java 25 and Vite instructions apply to these endpoints. [Creator contract](docs/creator-contract.md)
 
 ## Initialize the first administrator
 

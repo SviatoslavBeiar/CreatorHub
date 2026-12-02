@@ -1,12 +1,12 @@
 package com.creatorhub.user;
 
-import java.net.URI;
-import java.util.ArrayList;
-import java.util.HashSet;
+import static com.creatorhub.shared.profile.PlainText.stripWhitespace;
+
 import java.util.List;
 import java.util.Set;
 
 import com.creatorhub.shared.exception.ApiProblem;
+import com.creatorhub.shared.profile.SocialLinks;
 import com.creatorhub.user.ProfileResponses.Platform;
 import com.creatorhub.user.ProfileResponses.SocialLink;
 import org.springframework.http.HttpStatus;
@@ -55,29 +55,13 @@ record ProfilePatch(String username, String displayName, Edit<String> bio, Edit<
         if (multiline) {
             value = value.replace("\r\n", "\n").replace('\r', '\n');
         }
-        value = stripUnicodeWhitespace(value);
+        value = stripWhitespace(value);
         if (value.codePointCount(0, value.length()) > maximum || value.codePoints().anyMatch(code ->
                 code >= Character.MIN_SURROGATE && code <= Character.MAX_SURROGATE
                         || Character.isISOControl(code) && !(multiline && (code == '\n' || code == '\t')))) {
             throw invalid(name + " is too long or contains unsupported characters.");
         }
         return value;
-    }
-
-    private static String stripUnicodeWhitespace(String value) {
-        int start = 0;
-        int end = value.length();
-        while (start < end && whitespace(value.charAt(start))) {
-            start++;
-        }
-        while (end > start && whitespace(value.charAt(end - 1))) {
-            end--;
-        }
-        return value.substring(start, end);
-    }
-
-    private static boolean whitespace(char value) {
-        return Character.isSpaceChar(value) || value >= '\t' && value <= '\r' || value == 0x85;
     }
 
     private static <E extends Enum<E>> E value(Class<E> type, JsonNode node, String field) {
@@ -90,37 +74,8 @@ record ProfilePatch(String username, String displayName, Edit<String> bio, Edit<
     }
 
     private static List<SocialLink> links(JsonNode node) {
-        if (!node.isArray() || node.size() > 8) {
-            throw invalid("Provide up to eight social links.");
-        }
-        Set<URI> seen = new HashSet<>();
-        List<SocialLink> links = new ArrayList<>();
-        for (JsonNode link : node) {
-            if (!link.isObject() || !Set.of("platform", "url").equals(Set.copyOf(link.propertyNames()))) {
-                throw invalid("Each social link must include its platform and URL.");
-            }
-            Platform platform = value(Platform.class, link.get("platform"), "platform");
-            String url = requiredText(link.get("url"), "url", 2_048);
-            URI parsed;
-            try {
-                parsed = URI.create(url);
-            } catch (IllegalArgumentException exception) {
-                throw invalid("Provide a valid HTTPS social link.");
-            }
-            if (!"https".equalsIgnoreCase(parsed.getScheme()) || parsed.getHost() == null
-                    || parsed.getUserInfo() != null || parsed.getPort() > 65_535) {
-                throw invalid("Each social link must be an HTTPS URL without embedded credentials.");
-            }
-            String asciiUrl = "https" + parsed.toASCIIString().substring("https".length());
-            if (asciiUrl.length() > 2_048) {
-                throw invalid("The encoded social link is too long.");
-            }
-            if (!seen.add(URI.create(asciiUrl).normalize())) {
-                throw invalid("Each social link must be distinct.");
-            }
-            links.add(new SocialLink(platform, asciiUrl));
-        }
-        return List.copyOf(links);
+        return SocialLinks.parse(node).stream()
+                .map(link -> new SocialLink(Platform.valueOf(link.platform().name()), link.url())).toList();
     }
 
     static ApiProblem invalid(String detail) {

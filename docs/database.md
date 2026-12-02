@@ -1,6 +1,6 @@
 # PostgreSQL schema
 
-Phase 04 deploys twelve application tables in `public` for accounts, profiles, social links, profile media, authentication, and administration. Sections marked planned describe future work.
+Phase 05 deploys seventeen application tables in `public` for accounts, profiles, creators, free follows, images, authentication, and administration. Sections marked planned describe future work.
 
 ## Conventions and migrations
 
@@ -81,27 +81,29 @@ erDiagram
 
 Discovery applies visibility and effective status before paging and uses normalized username then UUID for stable sorting. Current media references are checked before serving an image. The S3 object write and PostgreSQL transaction use compensation on rollback and cleanup after commit. [Profile contract](profile-contract.md)
 
-## Creator profiles and discovery (planned)
+## Creator profiles and discovery (implemented)
 
 ```mermaid
 erDiagram
     users ||--o| creator_profiles : owns
-    creator_profiles ||--o{ creator_categories : classified_as
-    categories ||--o{ creator_categories : classifies
+    creator_profiles ||--o{ creator_category_assignments : classified_as
+    creator_categories ||--o{ creator_category_assignments : classifies
     creator_profiles ||--o{ creator_follows : followed_by
     users ||--o{ creator_follows : follows
-    creator_profiles ||--o{ creator_stripe_accounts : onboards
+    creator_profiles ||--o{ creator_social_links : lists
+    creator_profiles o|--o| media_assets : avatar
+    creator_profiles o|--o| media_assets : cover
 ```
 
-| Table | Owner | Target columns and access paths |
-| --- | --- | --- |
-| `creator_profiles` | `creator` | Unique `user_id`, unique case-folded `slug`, `display_name`, `description`, `publication_status`, `monetization_status`, audit timestamps. Case-folded slug resolves public links. Monetization status follows onboarding and operational policy independently of role grants. |
-| `categories` | `creator` | Unique `slug`, `name`, optional `retired_at`. Slug resolves taxonomy pages. |
-| `creator_categories` | `creator` | `creator_id`, `category_id`, unique pair and reverse `(category_id, creator_id)` index for discovery. |
-| `creator_follows` | `creator` | `follower_user_id`, `creator_id`, `created_at`. Unique pair and `(creator_id, created_at, id)` for follower lists. |
-| `creator_stripe_accounts` | `billing` | `creator_id`, `stripe_account_id`, `livemode`, `onboarding_status`, `charges_enabled`, `payouts_enabled`, audit timestamps, optional `retired_at`. Unique `(livemode, stripe_account_id)` and at most one current account per `(creator_id, livemode)` via a partial unique index. Historical account rows remain addressable. |
+| Table | Ownership and constraints |
+| --- | --- |
+| `creator_profiles` | Account FK and unique owner, case-insensitive unique slug, independent display text, publication and onboarding timestamps, and owner-checked avatar and cover references. |
+| `creator_categories` | Unique slug and seeded reference data with stable display order and an active flag. |
+| `creator_category_assignments` | Unique creator and category pairs, with a reverse index for discovery filtering. |
+| `creator_social_links` | Profile-owned HTTPS links with position and URL uniqueness. |
+| `creator_follows` | Unique follower and creator pair, with indexes for lists and follower counts. |
 
-Deleting either parent cascades through `creator_categories` and `creator_follows`. Account ownership and Stripe account references use `RESTRICT`. Retire categories and creator profiles from discovery while they are still in use.
+Changeset `008-creator-profiles` seeds fourteen taxonomy entries and extends the existing media purposes and audit action constraint. User records, personal images, creator media objects and historical audit entries remain independent. Discovery filters publication and effective account status before applying paging. Stripe accounts and membership tiers remain future schema.
 
 ## Membership tiers and subscriptions (planned)
 

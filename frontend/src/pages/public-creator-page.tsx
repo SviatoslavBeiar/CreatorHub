@@ -1,0 +1,94 @@
+import { Link, useParams } from 'react-router';
+
+import { PublicLayout } from '@/components/public-layout';
+import { useAuth } from '@/features/auth/auth-context';
+import { creatorErrorMessage } from '@/features/creator/creator-errors';
+import {
+  useOwnCreator,
+  usePublicCreator,
+} from '@/features/creator/creator-queries';
+import { CreatorPresentation } from '@/features/creator/creator-ui';
+import { FollowButton } from '@/features/creator/follow-button';
+import { ProfileQueryData } from '@/features/profile/profile-ui';
+import { ApiError } from '@/shared/api/problem-details';
+
+export function PublicCreatorPage() {
+  const { slug = '' } = useParams();
+  const { state } = useAuth();
+  const creator = usePublicCreator(slug);
+  const own = useOwnCreator(creator.isSuccess);
+  const concealed =
+    creator.error instanceof ApiError &&
+    [401, 403, 404].includes(creator.error.status);
+  const ownPageUnknown =
+    state.status === 'authenticated' &&
+    state.user.roles.includes('CREATOR') &&
+    !own.isSuccess &&
+    !(own.error instanceof ApiError && own.error.status === 404);
+  return (
+    <PublicLayout>
+      <div className="container profile-public-area">
+        <div className="page-stack profile-page">
+          {concealed ? (
+            <section className="surface">
+              <header className="page-heading">
+                <h1>Creator page unavailable</h1>
+                <p>Check the page address or find another creator.</p>
+              </header>
+              <Link
+                className="button button-outline justify-self-start"
+                to="/discover/creators"
+              >
+                Discover creators
+              </Link>
+            </section>
+          ) : (
+            <ProfileQueryData
+              query={creator}
+              loading="Loading creator page…"
+              formatFailure={creatorErrorMessage}
+            >
+              {(profile) => {
+                if (state.status !== 'authenticated') {
+                  return (
+                    <CreatorPresentation
+                      creator={profile}
+                      actions={
+                        <Link className="button button-primary" to="/login">
+                          Sign in to follow
+                        </Link>
+                      }
+                    />
+                  );
+                }
+                const owner = own.data?.id === profile.id;
+                return (
+                  <CreatorPresentation
+                    creator={profile}
+                    actions={
+                      owner ? (
+                        <Link
+                          className="button button-outline"
+                          to="/studio/profile"
+                        >
+                          Edit creator page
+                        </Link>
+                      ) : (
+                        !ownPageUnknown && (
+                          <FollowButton
+                            slug={profile.slug}
+                            following={profile.following}
+                          />
+                        )
+                      )
+                    }
+                  />
+                );
+              }}
+            </ProfileQueryData>
+          )}
+        </div>
+      </div>
+    </PublicLayout>
+  );
+}

@@ -32,6 +32,7 @@ class AuthorizationMigrationTest {
     private static final UUID LEGACY_SUSPENDED_USER = UUID.randomUUID();
     private static final UUID ACTIVE_SESSION = UUID.randomUUID();
     private static final UUID ACTIVE_REFRESH_TOKEN = UUID.randomUUID();
+    private static final UUID PERSONAL_AVATAR = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
@@ -78,6 +79,14 @@ class AuthorizationMigrationTest {
                     insert into user_roles (user_id, role_id)
                     select ?, id from roles where name = 'ADMIN'
                     """).param(ACTIVE_USER).update();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("""
+                    insert into media_assets (id, owner_id, storage_key, purpose, content_type, file_size, width, height)
+                    values (?, ?, 'profiles/migration-fixture.jpg', 'USER_AVATAR', 'image/jpeg', 200, 64, 64)
+                    """).params(PERSONAL_AVATAR, ACTIVE_USER).update();
+            phaseTwo.sql("update user_profiles set avatar_id = ? where user_id = ?")
+                    .params(PERSONAL_AVATAR, ACTIVE_USER).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -85,7 +94,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("007-user-profiles");
+                .query(String.class).single()).isEqualTo("008-creator-profiles");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -105,6 +114,18 @@ class AuthorizationMigrationTest {
                     where s.id = ? and t.id = ? and s.revoked_at is null and t.revoked_at is null
                 )
                 """).params(ACTIVE_SESSION, ACTIVE_REFRESH_TOKEN).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void preservesPhaseFourMediaAndSeedsCreatorCategories() {
+        assertThat(jdbc.sql("""
+                select m.storage_key from media_assets m join user_profiles p on p.avatar_id = m.id
+                where m.id = ? and p.user_id = ? and m.purpose = 'USER_AVATAR'
+                """).params(PERSONAL_AVATAR, ACTIVE_USER).query(String.class).single())
+                .isEqualTo("profiles/migration-fixture.jpg");
+        assertThat(jdbc.sql("select count(*) from creator_categories where active").query(Long.class).single())
+                .isEqualTo(14L);
+        assertThat(jdbc.sql("select count(*) from creator_profiles").query(Long.class).single()).isZero();
     }
 
     @Test

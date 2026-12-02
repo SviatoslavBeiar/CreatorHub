@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { Button } from '@/components/button';
 import { FeedbackMessage } from '@/components/feedback-message';
 import { PublicLayout } from '@/components/public-layout';
-import { ProfileImageView } from '@/features/profile/profile-images';
+import { ProfileImageView } from '@/components/profile-image-view';
 import { usePeopleSearch } from '@/features/profile/profile-queries';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 

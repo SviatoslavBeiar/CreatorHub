@@ -40,9 +40,15 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Upgraded the existing runtime through `007-user-profiles`. The PostgreSQL volume and existing account, role, and audit records matched the pre-upgrade snapshot. The application and storage are healthy. Anonymous bucket listing returned 403, and profile and media smoke tests passed through Nginx. The smoke account was deactivated and its uploaded image removed.
 - Production still needs retention and reconciliation procedures for audit history and any orphaned objects. Profile downloads already held by a viewer can persist after a visibility change. Phase 05 remains planned.
 
-## Phase 05. Creator Profiles
+## Phase 05. Creator Profiles (locally verified)
 
-Creator onboarding and creator-specific public profiles follow user profiles.
+- Added transactional onboarding, an independent creator identity, categories, links, private avatar and cover storage, and a draft, preview, publication and withdrawal workflow. Onboarding grants `CREATOR` through the live authority model and keeps existing roles and sessions. Creator Studio, discovery and free following use persisted data. [Creator contract](docs/creator-contract.md)
+- Changeset `008-creator-profiles` added five creator tables, 14 seeded categories, creator media purposes and a creator-onboarding audit action. Verified clean and Phase 04 upgrade migrations, Hibernate validation and private SeaweedFS access. Account restrictions immediately hide creator discovery, public pages and media, and block studio access.
+- Java 25 Maven Wrapper `verify` passed 95 tests and packaged the JAR. The affected authentication, creator, user-profile and ArchUnit suites passed a 55-test rerun after linear input normalization and the media-write session check. Three additional creator input tests passed in a targeted run. Across these runs, 98 distinct backend tests passed, including 81 PostgreSQL tests, five of which also used SeaweedFS. No tests failed or skipped in these runs.
+- Frontend type checking, ESLint, formatting, all 54 Vitest tests and production build passed. `npm --prefix e2e test` passed all six Chrome journeys with no skips on an isolated PostgreSQL, SeaweedFS and Mailpit stack. The creator journey covers studio editing, images, publication, discovery and following. Staff and profile regressions cover restricted creators and personal privacy. The final rerun waited for the guest session probe before browser reload after an intermittent CSRF response in the earlier run.
+- Standalone Java on `8081` and Vite on `5173` passed the creator flow through the development proxy, including Mailpit and image upload. The temporary Java and Vite processes and isolated browser containers were stopped. Test volumes were retained.
+- Validated Compose and upgraded `creatorhub-runtime` through `008-creator-profiles`. Existing account, profile, role, audit and media rows matched across the upgrade. Both persistent volumes and existing objects were preserved. Health, same-origin API, private bucket and creator smoke checks passed. The two runtime smoke accounts were deactivated and the test image was removed. The runtime remains running.
+- The next step is review of `feature/phase-05-creator-profiles` against Phase 04 merge `5682cf3`. Membership tiers are reserved for Phase 06. Private storage still needs production reconciliation and backups. The frontend build reports a main chunk near 503 kB before compression.
 
 ## Later. Billing and payouts
 

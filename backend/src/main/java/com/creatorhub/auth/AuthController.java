@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.creatorhub.shared.profile.PlainText;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserStatus;
 import com.creatorhub.user.UsernamePolicy;
@@ -200,7 +201,7 @@ class AuthController {
         Registration {
             email = AuthInput.email(email);
             username = UsernamePolicy.normalize(username);
-            displayName = displayName == null ? null : displayName.replaceAll("^\\p{IsWhite_Space}+|\\p{IsWhite_Space}+$", "");
+            displayName = displayName == null ? null : PlainText.stripWhitespace(displayName);
         }
         @Override public String toString() { return "Registration[redacted]"; }
     }

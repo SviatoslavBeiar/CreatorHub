@@ -8,7 +8,7 @@ import { FeedbackMessage } from '@/components/feedback-message';
 import type { ActiveSession } from '@/features/auth/auth-api';
 import { useAuth } from '@/features/auth/auth-context';
 import { AuthForm } from '@/features/auth/auth-form';
-import { ProfileImageView } from '@/features/profile/profile-images';
+import { ProfileImageView } from '@/components/profile-image-view';
 import {
   confirmationField,
   currentPasswordField,
@@ -84,7 +84,7 @@ export function DashboardPage() {
           </Link>
         </div>
       </section>
-      <p className="muted">Creator discovery and memberships are planned.</p>
+      <p className="muted">Paid creator memberships are planned.</p>
     </div>
   );
 }

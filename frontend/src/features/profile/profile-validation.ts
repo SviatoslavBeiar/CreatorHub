@@ -1,9 +1,10 @@
 import {
   safeSocialUrl,
-  type OwnProfile,
-  type ProfilePatch,
+  sameLinks,
   type SocialLink,
-} from './profile-model';
+} from '@/shared/lib/social-links';
+
+import type { OwnProfile, ProfilePatch } from './profile-model';
 
 const usernamePattern = /^[a-z0-9_]{3,32}$/;
 const reservedUsernames = new Set([
@@ -43,17 +44,6 @@ export function draftFrom(profile: OwnProfile): ProfileDraft {
     location: profile.location ?? '',
     socialLinks: profile.socialLinks,
   };
-}
-
-function sameLinks(left: SocialLink[], right: SocialLink[]) {
-  return (
-    left.length === right.length &&
-    left.every(
-      (item, index) =>
-        item.platform === right[index]?.platform &&
-        item.url === right[index]?.url,
-    )
-  );
 }
 
 export function unchangedDraft(draft: ProfileDraft, saved: ProfileDraft) {

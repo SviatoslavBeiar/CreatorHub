@@ -11,13 +11,13 @@ flowchart LR
 
 ## Module ownership
 
-Packages under `com.creatorhub` use the names below. The implemented modules are `user`, `auth`, `admin`, and the account and profile workflows in `moderation` and `media`. Health and shared runtime configuration sit outside the business modules.
+Packages under `com.creatorhub` use the names below. Implemented workflows cover users, authentication, administration, account moderation, creator profiles and discovery, and profile media. Health and shared runtime configuration sit outside the business modules.
 
 | Package | Owns |
 | --- | --- |
 | `auth` | Registration, credential workflows, verification, session rotation and token revocation. Consumes the account and role API from `user`. |
 | `user` | Accounts, roles, profile editing, privacy, discovery and access to current profile images. |
-| `creator` | Creator profile, monetization eligibility, categories and follows. |
+| `creator` | Creator onboarding, independent creator identity, categories, free follows, discovery and publication policy. |
 | `membership` | Membership tiers, benefits and immutable price revisions. |
 | `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
 | `billing` | Provider account references, Checkout, financial records, and settlement reconciliation. |
@@ -36,6 +36,7 @@ Packages under `com.creatorhub` use the names below. The implemented modules are
 - ArchUnit checks dependency cycles, persistence isolation and HTTP-layer rules. Shared infrastructure depends on neither domain entities nor business packages.
 - Administration calls the owning modules to change roles and status or to revoke sessions. Administrative list and detail queries use read-only projections over account data. The account row lock orders those changes with authentication writes. A transaction-scoped PostgreSQL advisory lock serializes the small set of commands that affect administrator availability. [Authorization contract](authorization-contract.md)
 - Profile and image authorization belongs to the user module. The media module handles bytes and metadata behind a small storage boundary. Account deactivation belongs to authentication and shares the administrator lock and audit writer. [Profile contract](profile-contract.md)
+- The creator module uses the same user authority service and private media boundary. It owns publication checks for its own media and resolves stable creator UUIDs for relationships. Monetization and paid membership belong to future modules. [Creator contract](creator-contract.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime

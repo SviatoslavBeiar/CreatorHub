@@ -5,7 +5,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { messageFor } from '@/features/auth/auth-fields';
 import type { Account } from '@/features/auth/auth-api';
 import { canAccessWorkspace } from '@/features/auth/workspace-access';
-import { ProfileImageView } from '@/features/profile/profile-images';
+import { ProfileImageView } from './profile-image-view';
 import { Button } from './button';
 import { FeedbackMessage } from './feedback-message';
 import { Wordmark } from './public-layout';
@@ -95,11 +95,25 @@ export function AppLayout({ user }: { user: Account }) {
           <NavLink to="/dashboard">Dashboard</NavLink>
           <NavLink to="/profile">My profile</NavLink>
           <NavLink to="/discover">Discover people</NavLink>
+          <NavLink to="/discover/creators">Discover creators</NavLink>
+          <NavLink to="/following">Following</NavLink>
           <NavLink to="/settings/profile">Profile settings</NavLink>
           <NavLink to="/settings/privacy">Privacy settings</NavLink>
           <NavLink to="/settings/security">Security settings</NavLink>
           <NavLink to="/settings/sessions">Active sessions</NavLink>
           <NavLink to="/settings/account">Account management</NavLink>
+        </nav>
+        <nav aria-label="Creator navigation">
+          {user.roles.includes('CREATOR') ? (
+            <>
+              <NavLink to="/studio" end>
+                Creator Studio
+              </NavLink>
+              <NavLink to="/studio/preview">My creator page</NavLink>
+            </>
+          ) : (
+            <NavLink to="/become-a-creator">Become a creator</NavLink>
+          )}
         </nav>
         {canAccessWorkspace(state, 'admin') && (
           <nav aria-label="Administration navigation">

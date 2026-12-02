@@ -37,6 +37,8 @@ The SPA rechecks workspace authority when entering a staff route, on focus, and 
 
 ## Operations and threat model
 
+Creator onboarding adds CREATOR only in the same transaction that creates its draft. Private studio operations require both live creator authority and ownership. Published page and media reads also check effective owner status. Account restrictions temporarily hide public creator content while retaining the page and follow records. Personal profile privacy is independent. [Creator contract](creator-contract.md)
+
 Profile reads and discovery include the same effective account status and visibility policy. Media is checked on every read and served through CreatorHub with no-store. Owners can load their current private images in authenticated settings. The gateway keeps its private S3 credentials on the server. An image or profile downloaded by a viewer can remain on that viewer's device after a visibility change.
 
 Profile edits use an allowlist of fields. Social links accept absolute HTTPS URLs with no credentials, and CreatorHub does not fetch them. Uploaded JPEG and PNG images are validated and decoded within byte and pixel bounds, then re-encoded without input metadata. The browser retains object previews only for the lifetime of the relevant UI.

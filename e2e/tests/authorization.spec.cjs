@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { imageFixture } = require('../fixtures/account.cjs');
 const { resolve } = require('node:path');
 
 const api = '/api/v1';
@@ -246,6 +247,61 @@ test('real account authorization, administrative operations and moderator bounda
       await dialog.getByRole('button', { name: 'Suspend account' }).click();
       await expect(dialog).toBeHidden();
       await expect(moderatorPage.getByText('Browser test moderator restriction')).toBeVisible();
+    });
+
+    await test.step('E. Creator ownership and media respect administrative restrictions', async () => {
+      await page.context().clearCookies();
+      const fixture = account('Restricted Creator Fixture');
+      await createFixture(page.request, fixture);
+      const creator = await login(page, fixture);
+      const slug = fixture.username.replaceAll('_', '-');
+      const profile = {
+        slug, displayName: fixture.displayName, tagline: 'An isolated creator fixture',
+        about: 'Used to verify creator publication under an account restriction.',
+        categorySlugs: ['technology'], acceptRules: true, rulesVersion: 'creator-guidelines-v1',
+      };
+      expect((await write(page.request, `${api}/creators/onboarding`, profile,
+        { bearer: creator.accessToken })).status()).toBe(201);
+      const csrf = await page.request.get(`${auth}/csrf`);
+      const picture = await imageFixture(page, 256, 256, '#a35b4f');
+      const mediaUpload = await page.request.post(`${api}/creators/me/avatar`, {
+        multipart: { file: picture },
+        headers: {
+          Authorization: `Bearer ${creator.accessToken}`, Origin: frontend,
+          'X-XSRF-TOKEN': (await csrf.json()).token,
+        },
+      });
+      expect(mediaUpload.status()).toBe(200);
+      const { url } = await mediaUpload.json();
+      expect((await write(page.request, `${api}/creators/me/publish`, undefined,
+        { bearer: creator.accessToken })).status()).toBe(200);
+      expect((await request.get(url)).status()).toBe(200);
+      expect((await request.get(`${api}/users/by-username/${fixture.username}`)).status()).toBe(404);
+
+      await moderatorContext.clearCookies();
+      const other = await login(moderatorPage, moderator);
+      expect((await write(moderatorPage.request, `${api}/creators/onboarding`, {
+        ...profile, slug: moderator.username.replaceAll('_', '-'),
+      }, { bearer: other.accessToken })).status()).toBe(201);
+      expect((await write(moderatorPage.request, `${api}/creators/${slug}`, { displayName: 'Unauthorized edit' },
+        { method: 'PATCH', bearer: other.accessToken })).status()).toBe(403);
+
+      const target = `${api}/admin/users/${creator.user.id}`;
+      expect((await write(adminPage.request, `${target}/suspend`, {
+        reason: 'Creator publication restriction fixture',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      }, { bearer: adminAccess.accessToken })).status()).toBe(200);
+      const bearer = { Authorization: `Bearer ${creator.accessToken}` };
+      expect((await page.request.get(`${api}/creators/me`, { headers: bearer })).status()).toBe(401);
+      expect((await request.get(url)).status()).toBe(404);
+      expect((await request.get(`${api}/creators/${slug}`)).status()).toBe(404);
+      const hidden = await request.get(`${api}/creators?q=${slug}`);
+      expect((await hidden.json()).total).toBe(0);
+      expect((await write(adminPage.request, `${target}/restore`, {
+        reason: 'Restore isolated creator publication fixture',
+      }, { bearer: adminAccess.accessToken })).status()).toBe(200);
+      expect((await request.get(`${api}/creators/${slug}`)).status()).toBe(200);
+      expect((await request.get(url)).status()).toBe(200);
     });
     expect(errors).toEqual([]);
   } finally {
