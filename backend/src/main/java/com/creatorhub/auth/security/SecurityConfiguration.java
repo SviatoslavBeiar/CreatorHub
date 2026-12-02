@@ -96,6 +96,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/following", CREATORS + "/me/onboarding-status").authenticated()
                         .requestMatchers(HttpMethod.POST, CREATORS + "/onboarding").authenticated()
+                        .requestMatchers(CREATORS + "/me/tiers", CREATORS + "/me/tiers/**").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.GET, CREATORS + "/me", CREATORS + "/me/overview").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.PATCH, CREATORS + "/me").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.POST, CREATORS + "/me/publish", CREATORS + "/me/unpublish",
@@ -103,7 +104,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.DELETE, CREATORS + "/me/avatar", CREATORS + "/me/cover").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.PUT, CREATORS + "/{slug}/follow").authenticated()
                         .requestMatchers(HttpMethod.DELETE, CREATORS + "/{slug}/follow").authenticated()
-                        .requestMatchers(HttpMethod.GET, CREATORS, CREATORS + "/categories", CREATORS + "/{slug}",
+                        .requestMatchers(HttpMethod.GET, CREATORS, CREATORS + "/categories", CREATORS + "/{slug}", CREATORS + "/{slug}/tiers",
                                 CREATORS + "/media/{mediaId}").permitAll()
                         .requestMatchers(HttpMethod.PATCH, USERS + "/me/profile").authenticated()
                         .requestMatchers(HttpMethod.POST, USERS + "/me/deactivate", USERS + "/me/avatar",

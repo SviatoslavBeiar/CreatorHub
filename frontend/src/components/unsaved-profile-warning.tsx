@@ -5,13 +5,15 @@ import { ConfirmationDialog } from './confirmation-dialog';
 
 function UnsavedChangesDialog({
   blocker,
+  context,
 }: {
   blocker: Extract<Blocker, { state: 'blocked' }>;
+  context: string;
 }) {
   const leaving = useRef(false);
   return (
     <ConfirmationDialog
-      title="Discard unsaved profile changes?"
+      title={`Discard unsaved ${context} changes?`}
       description="Your edits will be lost if you leave this page."
       confirmLabel="Discard changes"
       action={async () => {
@@ -25,7 +27,13 @@ function UnsavedChangesDialog({
   );
 }
 
-export function UnsavedProfileWarning({ dirty }: { dirty: boolean }) {
+export function UnsavedProfileWarning({
+  dirty,
+  context = 'profile',
+}: {
+  dirty: boolean;
+  context?: string;
+}) {
   const blocker = useBlocker(dirty);
   useEffect(() => {
     if (!dirty) return;
@@ -37,6 +45,6 @@ export function UnsavedProfileWarning({ dirty }: { dirty: boolean }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   return blocker.state === 'blocked' ? (
-    <UnsavedChangesDialog blocker={blocker} />
+    <UnsavedChangesDialog blocker={blocker} context={context} />
   ) : null;
 }

@@ -54,6 +54,14 @@ Sign in and open `/settings/profile`. Edit the profile and upload a JPEG or PNG 
 
 Sign in with a verified test account and open `/become-a-creator`. Complete onboarding to create a draft, then edit its text, categories, links and images at `/studio/profile`. Open the private preview at `/studio/preview` and choose Publish creator page. Open `/c/SLUG` in a separate window and find it at `/discover/creators`. Sign in with a separate eligible account to follow the page, then check `/following` and the creator's follower count. Withdraw the page to confirm anonymous reads, search and direct media no longer return it. The same Docker, Java 25 and Vite instructions apply to these endpoints. [Creator contract](docs/creator-contract.md)
 
+## Verify membership tiers manually
+
+Sign in with an eligible creator and open [Studio Memberships](http://127.0.0.1:3000/studio/memberships). Create a tier draft with a name, description and ordered benefits. Add a monthly or yearly offer with one of USD, EUR, PLN or GBP. The first stored price locks the catalog currency. Change an offer from its price history page and check that the original version is retired and still listed.
+
+Preview the tier and publish it. Publish the creator page separately, then open `/c/SLUG` in a private window to check the current offers, billing intervals and annual savings. Withdraw the tier to hide it, or archive it to retire its offers and keep history. The membership catalog is informational. [Membership contract](docs/membership-contract.md)
+
+Use the Docker Compose or standalone Java 25 and Vite startup instructions above. For an isolated smoke run with fresh credentials, use the Compose CI smoke command below.
+
 ## Initialize the first administrator
 
 Sign up, verify the intended account with Mailpit, and sign in. In the browser's Network panel, find `user.id` in the response to `POST /api/v1/auth/login`. From the repository root, run the following command and replace `ACCOUNT_UUID` with that verified account's UUID.

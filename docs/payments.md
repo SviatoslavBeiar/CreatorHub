@@ -2,6 +2,10 @@
 
 Billing will integrate Stripe Checkout for hosted payment collection, Stripe Billing for recurring charges, and Stripe Connect for creator onboarding and payouts. Subscriptions will own membership status and entitlement decisions. Billing will publish confirmed outcomes with the internal membership UUID and the relevant amounts, currency and reference IDs.
 
+The membership catalog stores a stable tier UUID and immutable price version UUIDs. A tier maps conceptually to a Stripe Product and each price version to a Stripe Price. A future subscription must reference the exact accepted version. Creator currency is fixed after first pricing. A future multi-currency catalog can add explicit currency-specific offers while preserving existing versions. Product and Price account ownership depends on the eventual Connect charge model. Validate processor currency and amount rules at that stage.
+
+Publication currently shows an informational offering. Checkout requires separate monetization and billing readiness. Before billing is enabled, define how withdrawing or archiving a tier affects renewals, grandfathered versions and existing subscriber access. Today these operations preserve records and remove public availability.
+
 ## Checkout, renewals and payout reconciliation
 
 1. Verify that the authenticated member can purchase the specified tier and that the creator's connected account is eligible. Resolve the active price, currency, creator and commission policy on the server. Record an internal checkout attempt and reuse its idempotency key on retries.

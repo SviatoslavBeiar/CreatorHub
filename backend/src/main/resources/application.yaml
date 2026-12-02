@@ -42,6 +42,8 @@ server:
   forward-headers-strategy: none
 
 creatorhub:
+  membership:
+    max-amount-minor: ${CREATORHUB_MEMBERSHIP_MAX_AMOUNT_MINOR:100000000}
   media:
     endpoint: ${CREATORHUB_MEDIA_ENDPOINT:http://127.0.0.1:9000}
     bucket: ${CREATORHUB_MEDIA_BUCKET:creatorhub-profile-media}
