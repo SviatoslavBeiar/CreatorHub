@@ -21,7 +21,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 | `membership` | Membership tiers, benefits and immutable price revisions. |
 | `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
 | `billing` | Provider account references, Checkout, financial records, and settlement reconciliation. |
-| `post` | Creator publishing, audiences, tags and post attachments. |
+| `post` | Post lifecycle, text documents, audiences, tags and read projections for creator timelines and the following feed. Attachments are planned. |
 | `media` | Bounded profile image decoding, image metadata and private S3-compatible object storage. Other asset workflows remain planned. |
 | `community` | Comments, reactions and bookmarks. Enforces the post's access policy. |
 | `notification` | Delivery preferences, notifications and dispatch. |
@@ -38,6 +38,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - Profile and image authorization belongs to the user module. The media module handles bytes and metadata behind a small storage boundary. Account deactivation belongs to authentication and shares the administrator lock and audit writer. [Profile contract](profile-contract.md)
 - The creator module uses the same user authority service and private media boundary. It owns publication checks for its own media and resolves stable creator UUIDs for relationships. [Creator contract](creator-contract.md)
 - Membership uses a creator-owned boundary to resolve eligible owners and public creators. Catalog writes serialize under the owner account lock. The module owns tier lifecycle, benefits, ordering, currency and price versions. Billing and content entitlements remain future work. [Membership contract](membership-contract.md)
+- Post uses the same creator boundary and account lock as membership. A narrow membership query validates published tier selections. Public read projections share creator eligibility and resolve publication, follows and audience consistently. Only the full detail response carries a body, and paid audiences grant no viewer entitlement in this phase. [Post contract](post-contract.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime

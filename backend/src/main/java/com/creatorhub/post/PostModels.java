@@ -1,0 +1,87 @@
+package com.creatorhub.post;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import com.creatorhub.shared.exception.ApiProblem;
+import org.springframework.http.HttpStatus;
+import tools.jackson.databind.JsonNode;
+
+final class PostModels {
+    private PostModels() {}
+
+    enum Status { DRAFT, PUBLISHED, UNPUBLISHED, ARCHIVED }
+
+    enum Audience { PUBLIC, FOLLOWERS_ONLY, MEMBERS_ONLY, SELECTED_TIERS }
+
+    enum Access { FULL_ACCESS, LOCKED }
+
+    enum Transition { PUBLISH, UNPUBLISH, ARCHIVE }
+
+    record Edit(String title, String slug, String teaser, Audience audience, JsonNode content,
+                List<UUID> tierIds, List<String> tags, Long version) {}
+
+    record Post(UUID id, String title, String slug, String teaser, Status status, Audience audience,
+                Instant updatedAt, Instant firstPublishedAt, Instant publishedAt, Instant archivedAt, long version) {}
+
+    record PublicRow(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
+                     PublicCreator creator, boolean owner, boolean following) {}
+
+    record PublicCreator(String slug, String displayName, String avatarUrl) {}
+
+    record Page<T>(List<T> items, int page, int size, long total) {}
+
+    record OwnerSummary(UUID id, String title, String slug, String teaser, Status status, Audience audience,
+                        List<String> tags, Instant updatedAt, Instant firstPublishedAt, Instant publishedAt,
+                        Instant archivedAt, long version) {
+        static OwnerSummary from(Post post, List<String> tags) {
+            return new OwnerSummary(post.id(), post.title(), post.slug(), post.teaser(), post.status(), post.audience(),
+                    tags, post.updatedAt(), post.firstPublishedAt(), post.publishedAt(), post.archivedAt(), post.version());
+        }
+    }
+
+    record OwnerDetail(UUID id, String title, String slug, String teaser, Status status, Audience audience,
+                       List<String> tags, Instant updatedAt, Instant firstPublishedAt, Instant publishedAt,
+                       Instant archivedAt, long version, JsonNode content, List<UUID> tierIds, List<String> readiness) {
+        static OwnerDetail from(Post post, List<String> tags, JsonNode content, List<UUID> tierIds, List<String> readiness) {
+            return new OwnerDetail(post.id(), post.title(), post.slug(), post.teaser(), post.status(), post.audience(),
+                    tags, post.updatedAt(), post.firstPublishedAt(), post.publishedAt(), post.archivedAt(), post.version(),
+                    content, tierIds, readiness);
+        }
+    }
+
+    sealed interface PublicDetail permits PublicSummary, FullPost {}
+
+    record PublicSummary(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
+                         List<String> tags, PublicCreator creator, Access access, boolean following) implements PublicDetail {
+        static PublicSummary from(PublicRow row, List<String> tags, Access access) {
+            return new PublicSummary(row.id(), row.slug(), row.title(), row.teaser(), row.audience(), row.publishedAt(),
+                    tags, row.creator(), access, row.following());
+        }
+
+        FullPost withContent(JsonNode content) {
+            return new FullPost(id, slug, title, teaser, audience, publishedAt, tags, creator, access, following, content);
+        }
+    }
+
+    record FullPost(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
+                    List<String> tags, PublicCreator creator, Access access, boolean following,
+                    JsonNode content) implements PublicDetail {}
+
+    static ApiProblem invalid(String detail) {
+        return new ApiProblem(HttpStatus.BAD_REQUEST, "validation_failed", detail);
+    }
+
+    static ApiProblem conflict(String code, String detail) {
+        return new ApiProblem(HttpStatus.CONFLICT, code, detail);
+    }
+
+    static ApiProblem missing() {
+        return new ApiProblem(HttpStatus.NOT_FOUND, "post_not_found", "This post is unavailable.");
+    }
+
+    static ApiProblem missingCreator() {
+        return new ApiProblem(HttpStatus.NOT_FOUND, "creator_not_found", "This creator page is unavailable.");
+    }
+}

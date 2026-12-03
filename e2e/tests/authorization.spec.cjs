@@ -293,6 +293,18 @@ test('real account authorization, administrative operations and moderator bounda
       expect((await write(page.request, `${membership}/publish`, undefined,
         { bearer: creator.accessToken })).status()).toBe(200);
       expect((await (await request.get(publicMemberships)).json()).tiers).toHaveLength(1);
+      const ownerPosts = `${api}/creators/me/posts`;
+      const creatorTimeline = `${api}/creators/${slug}/posts`;
+      const createdPost = await write(page.request, ownerPosts, {
+        title: 'Restriction fixture post',
+        content: [{ type: 'paragraph', spans: [{ text: 'Public only while the creator is eligible.' }] }],
+      }, { bearer: creator.accessToken });
+      expect(createdPost.status()).toBe(201);
+      const post = await createdPost.json();
+      expect((await write(page.request, `${ownerPosts}/${post.id}/publish?version=${post.version}`, undefined,
+        { bearer: creator.accessToken })).status()).toBe(200);
+      const publicPost = `${creatorTimeline}/${post.slug}`;
+      expect((await request.get(publicPost)).status()).toBe(200);
 
       await moderatorContext.clearCookies();
       const other = await login(moderatorPage, moderator);
@@ -310,6 +322,9 @@ test('real account authorization, administrative operations and moderator bounda
       const bearer = { Authorization: `Bearer ${creator.accessToken}` };
       expect((await page.request.get(`${api}/creators/me`, { headers: bearer })).status()).toBe(401);
       expect((await page.request.get(membershipRoot, { headers: bearer })).status()).toBe(401);
+      expect((await page.request.get(ownerPosts, { headers: bearer })).status()).toBe(401);
+      expect((await request.get(creatorTimeline)).status()).toBe(404);
+      expect((await request.get(publicPost)).status()).toBe(404);
       expect((await request.get(publicMemberships)).status()).toBe(404);
       expect((await request.get(url)).status()).toBe(404);
       expect((await request.get(`${api}/creators/${slug}`)).status()).toBe(404);
@@ -321,6 +336,7 @@ test('real account authorization, administrative operations and moderator bounda
       expect((await request.get(`${api}/creators/${slug}`)).status()).toBe(200);
       expect((await request.get(url)).status()).toBe(200);
       expect((await (await request.get(publicMemberships)).json()).tiers).toHaveLength(1);
+      expect((await request.get(publicPost)).status()).toBe(200);
     });
     expect(errors).toEqual([]);
   } finally {

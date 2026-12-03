@@ -8,13 +8,13 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 
 @Component
-public class CreatorMembershipAccess {
+public class CreatorProfileAccess {
     private final CreatorAccess access;
     private final CreatorStorage storage;
     private final CreatorDiscovery discovery;
     private final Clock clock;
 
-    CreatorMembershipAccess(CreatorAccess access, CreatorStorage storage, CreatorDiscovery discovery, Clock clock) {
+    CreatorProfileAccess(CreatorAccess access, CreatorStorage storage, CreatorDiscovery discovery, Clock clock) {
         this.access = access;
         this.storage = storage;
         this.discovery = discovery;

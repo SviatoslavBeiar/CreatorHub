@@ -138,7 +138,7 @@ The planned subscription holds `creator_id` and `tier_id` alongside its price so
 
 Entitlements depend on validated state, tier, and access interval. A checkout return or global role does not grant access. Creators may subscribe to other creators; the application rejects self-subscription using the creator's owner account. Write a history entry in the same transaction as each transition. Use restrictive foreign keys for tier prices, subscriptions and their history. Archive retired tiers and prices. Tier benefits may cascade with a deleted unpublished tier.
 
-## Posts and media (planned)
+## Posts (implemented) and advanced media (planned)
 
 ```mermaid
 erDiagram
@@ -149,19 +149,17 @@ erDiagram
     posts ||--o{ post_media : attaches
     media_assets ||--o{ post_media : appears_in
     posts ||--o{ post_tags : labeled_as
-    tags ||--o{ post_tags : labels
 ```
 
 | Table | Owner | Target columns and access paths |
 | --- | --- | --- |
-| `posts` | `post` | `creator_id`, `slug`, `title`, `body`, `publication_status`, `audience`, optional `published_at` and `deleted_at`, audit timestamps. Unique `(creator_id, slug)` and a partial published-feed index on `(creator_id, published_at DESC, id)`. |
-| `post_tiers` | `post` | `post_id`, `tier_id`, unique pair and reverse index by tier. The publish transaction verifies the post and allowed tiers belong to the same creator. |
+| `posts` | `post` | Stable UUID, creator, per-creator slug, title, explicit teaser, JSONB content, status, audience, timestamps and edit version. An owner chronology index and partial publication index support the workspace and timeline. |
+| `post_tiers` | `post` | Unique post and tier pair. Composite foreign keys enforce that both belong to the stored creator. A linked tier cannot be deleted. Archive preserves associations. |
 | `media_assets` | `media` | `creator_id`, `storage_key`, `content_type`, `size_bytes`, optional checksum, `processing_status`, audit timestamps. Store only metadata in PostgreSQL. Unique storage key and `(processing_status, created_at)` for pending work when a worker ships. |
 | `post_media` | `post` | `post_id`, `media_id`, `position`, optional `alt_text`, unique `(post_id, media_id)` and `(post_id, position)`. Reverse index by `media_id` helps unlinked-asset checks. |
-| `tags` | `post` | Unique `slug`, `display_name`. |
-| `post_tags` | `post` | `post_id`, `tag_id`, unique pair and reverse index `(tag_id, post_id)`. |
+| `post_tags` | `post` | Normalized plain-text tag with a unique position per post. The reverse index supports timeline tag filtering. No global tag lookup is needed. |
 
-Posts may be public, creator-member-only, or limited to explicitly listed tiers. Publish tier-restricted posts only with at least one valid tier link. Authorize media through the parent content and creator policy before issuing time-limited URLs. Posts soft-delete during normal operations. On allowed physical deletion, attachment, audience, and tag links cascade with the post. Restrict deletion of a linked asset or tier. Remove unlinked objects through the Media module.
+Changeset `010-posts` creates the three implemented post tables without fixtures. Only never-published drafts can be deleted through the workspace. Tier and tag links cascade for such deletes, and previously published posts are retained. The next media phase can authorize attachments through the post audience decision before returning asset access. [Post contract](post-contract.md)
 
 ## Billing, settlements, and the Stripe inbox (planned)
 

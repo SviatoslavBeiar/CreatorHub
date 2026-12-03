@@ -56,6 +56,7 @@ export function CreatorStudioRoutes() {
               </NavLink>
               <NavLink to="/studio/profile">Creator page</NavLink>
               <NavLink to="/studio/preview">Preview</NavLink>
+              <NavLink to="/studio/posts">Posts</NavLink>
               <NavLink to="/studio/memberships">Memberships</NavLink>
             </nav>
             <Outlet context={profile} />
@@ -109,6 +110,9 @@ export function CreatorStudioPage() {
                   to="/studio/memberships"
                 >
                   Manage memberships
+                </Link>
+                <Link className="button button-outline" to="/studio/posts">
+                  Manage posts
                 </Link>
               </div>
               <PublicationControls creator={creator} />

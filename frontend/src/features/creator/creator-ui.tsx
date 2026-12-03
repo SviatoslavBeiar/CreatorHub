@@ -295,16 +295,18 @@ export function CreatorPagination({
   size,
   total,
   update,
+  label = 'Creator results pages',
 }: {
   page: number;
   size: number;
   total: number;
   update: (page: number) => void;
+  label?: string;
 }) {
   const count = Math.max(1, Math.ceil(total / size));
   if (count < 2 && page === 0) return null;
   return (
-    <nav className="staff-pagination" aria-label="Creator results pages">
+    <nav className="staff-pagination" aria-label={label}>
       <Button
         className="button-outline"
         disabled={page === 0}

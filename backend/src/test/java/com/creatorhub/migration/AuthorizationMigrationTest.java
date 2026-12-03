@@ -34,6 +34,8 @@ class AuthorizationMigrationTest {
     private static final UUID ACTIVE_REFRESH_TOKEN = UUID.randomUUID();
     private static final UUID PERSONAL_AVATAR = UUID.randomUUID();
     private static final UUID EXISTING_CREATOR = UUID.randomUUID();
+    private static final UUID EXISTING_TIER = UUID.randomUUID();
+    private static final UUID EXISTING_PRICE = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
@@ -96,6 +98,28 @@ class AuthorizationMigrationTest {
                     """).params(EXISTING_CREATOR, ACTIVE_USER).update();
             assertThat(phaseTwo.sql("select to_regclass('membership_tiers') is null").query(Boolean.class).single())
                     .isTrue();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            assertThat(phaseTwo.sql("select count(*) from membership_tiers").query(Long.class).single()).isZero();
+            assertThat(phaseTwo.sql("select count(*) from tier_prices").query(Long.class).single()).isZero();
+            assertThat(phaseTwo.sql("select to_regclass('posts') is null").query(Boolean.class).single()).isTrue();
+            phaseTwo.sql("insert into creator_membership_settings (creator_id, currency) values (?, 'USD')")
+                    .param(EXISTING_CREATOR).update();
+            phaseTwo.sql("""
+                    insert into membership_tiers (id, creator_id, name, description, sort_order)
+                    values (?, ?, 'Established tier', 'An existing offer', 0)
+                    """).params(EXISTING_TIER, EXISTING_CREATOR).update();
+            phaseTwo.sql("""
+                    insert into tier_prices (id, tier_id, creator_id, currency, billing_interval, amount_minor, version_number)
+                    values (?, ?, ?, 'USD', 'MONTHLY', 1200, 1)
+                    """).params(EXISTING_PRICE, EXISTING_TIER, EXISTING_CREATOR).update();
+            phaseTwo.sql("update membership_tiers set status = 'PUBLISHED', first_published_at = now() where id = ?")
+                    .param(EXISTING_TIER).update();
+            phaseTwo.sql("""
+                    insert into tier_benefits (tier_id, description, sort_order) values (?, 'Subscriber notes', 0)
+                    """).param(EXISTING_TIER).update();
+            phaseTwo.sql("insert into creator_follows (follower_user_id, creator_id) values (?, ?)")
+                    .params(LEGACY_SUSPENDED_USER, EXISTING_CREATOR).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -103,7 +127,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("009-membership-tiers");
+                .query(String.class).single()).isEqualTo("010-posts");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -138,13 +162,20 @@ class AuthorizationMigrationTest {
     }
 
     @Test
-    void upgradesPopulatedPhaseFiveDatabaseWithoutInventingMembershipsOrCurrency() {
+    void upgradesPopulatedPhaseSixDatabaseWithoutInventingPostsOrChangingMemberships() {
         assertThat(jdbc.sql("select slug from creator_profiles where id = ? and user_id = ?")
                 .params(EXISTING_CREATOR, ACTIVE_USER).query(String.class).single()).isEqualTo("existing-creator");
-        assertThat(jdbc.sql("select count(*) from creator_membership_settings").query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("select count(*) from membership_tiers").query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("select count(*) from tier_prices").query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("select count(*) from tier_benefits").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                select p.amount_minor from tier_prices p join membership_tiers t on t.id = p.tier_id
+                where p.id = ? and p.currency = 'USD' and p.retired_at is null and t.status = 'PUBLISHED'
+                """).param(EXISTING_PRICE).query(Long.class).single()).isEqualTo(1200);
+        assertThat(jdbc.sql("select description from tier_benefits where tier_id = ?")
+                .param(EXISTING_TIER).query(String.class).single()).isEqualTo("Subscriber notes");
+        assertThat(jdbc.sql("select follower_user_id from creator_follows where creator_id = ?")
+                .param(EXISTING_CREATOR).query(UUID.class).single()).isEqualTo(LEGACY_SUSPENDED_USER);
+        assertThat(jdbc.sql("select count(*) from posts").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from post_tiers").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from post_tags").query(Long.class).single()).isZero();
     }
 
     @Test

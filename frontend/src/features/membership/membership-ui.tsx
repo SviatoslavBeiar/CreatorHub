@@ -119,7 +119,11 @@ export function PublicMembershipSection({ slug }: { slug: string }) {
   )
     return null;
   return (
-    <section className="surface" aria-labelledby={title}>
+    <section
+      className="surface"
+      id="creator-memberships"
+      aria-labelledby={title}
+    >
       <div className="page-heading">
         <h2 id={title}>Memberships</h2>
         <p>Membership purchases are not available yet.</p>
