@@ -109,6 +109,13 @@ export const routes: RouteObject[] = [
               { path: 'profile', element: <CreatorStudioProfilePage /> },
               { path: 'preview', element: <CreatorStudioPreviewPage /> },
               {
+                path: 'media',
+                lazy: async () => ({
+                  Component: (await import('@/pages/media-library-page'))
+                    .MediaLibraryPage,
+                }),
+              },
+              {
                 path: 'posts',
                 lazy: async () => ({
                   Component: (await import('@/pages/studio-post-pages'))

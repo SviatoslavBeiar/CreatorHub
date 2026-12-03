@@ -68,6 +68,12 @@ Sign in as a verified creator and open [Studio Posts](http://127.0.0.1:3000/stud
 
 For a followers-only post, enter a teaser intended for public display. In a separate account, open the post before following, then follow and verify that the body appears and that the post is listed at [Following Feed](http://127.0.0.1:3000/feed). Unfollow to verify that access is removed. Paid audience previews are available to the owner, and public visitors see the locked teaser. [Post contract](docs/post-contract.md)
 
+## Verify the Media Library
+
+Sign in as a verified creator and open [Media Library](http://127.0.0.1:3000/studio/media). Upload a supported image or a short audio or video file and confirm it appears with its byte size. Open a post draft, select the uploaded asset and save the attachment. Preview privately, then publish the post and open it as a visitor. For a followers-only post, use a separate account to verify that the attachment appears after following and is removed after unfollowing.
+
+Uploads use the same-origin Nginx or Vite proxy. Nginx permits up to 251 MiB for the library request and keeps the existing 11 MiB limit on other API paths. The servlet writes multipart data to disk, up to 250 MiB per file and 251 MiB per request. Category limits and the creator quota may be lowered through the environment. Allow temporary disk space for request bodies and normalized images. No new external service or key is needed. [Media contract](docs/media-contract.md)
+
 ## Initialize the first administrator
 
 Sign up, verify the intended account with Mailpit, and sign in. In the browser's Network panel, find `user.id` in the response to `POST /api/v1/auth/login`. From the repository root, run the following command and replace `ACCOUNT_UUID` with that verified account's UUID.

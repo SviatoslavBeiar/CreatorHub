@@ -8,6 +8,7 @@ import {
 
 import type { OwnerCreator } from '@/features/creator/creator-api';
 import { CreatorPagination } from '@/features/creator/creator-ui';
+import { PostAttachments } from '@/features/media/media-delivery';
 import { PostActions, PostReadiness } from '@/features/post/post-actions';
 import { PostDate, PostTags } from '@/features/post/post-cards';
 import { PostEditor } from '@/features/post/post-editor';
@@ -234,6 +235,7 @@ export function PostPreviewPage() {
               ) : (
                 <p>No body content has been saved yet.</p>
               )}
+              <PostAttachments attachments={post.attachments} />
             </article>
             <section className="surface">
               {post.status !== 'ARCHIVED' && (

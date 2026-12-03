@@ -1,4 +1,5 @@
 import { writeWithCsrf } from '@/features/auth/auth-api';
+import { readAttachments, type Attachment } from '@/features/media/media-api';
 import { requestJson } from '@/shared/api/http-client';
 import { readImageUrl } from '@/shared/api/profile-media';
 import { isInstant, isRecord } from '@/shared/api/response-values';
@@ -35,6 +36,7 @@ export type OwnerPost = {
 };
 export type OwnerPostDetail = OwnerPost & {
   content: PostBlock[];
+  attachments: Attachment[];
   tierIds: string[];
   readiness: string[];
 };
@@ -56,7 +58,10 @@ export type PublicPost = {
   following: boolean;
 };
 export type PublicPostDetail = PublicPost &
-  ({ access: 'FULL_ACCESS'; content: PostBlock[] } | { access: 'LOCKED' });
+  (
+    | { access: 'FULL_ACCESS'; content: PostBlock[]; attachments: Attachment[] }
+    | { access: 'LOCKED' }
+  );
 
 function int(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -122,6 +127,7 @@ function readOwnedDetail(value: unknown): OwnerPostDetail {
   return {
     ...readOwned(value),
     content: readDocument(value.content),
+    attachments: readAttachments(value.attachments),
     tierIds: value.tierIds,
     readiness: value.readiness,
   };
@@ -271,6 +277,7 @@ export async function publicPost(
     ...summary,
     access: 'FULL_ACCESS',
     content: readDocument(value.content),
+    attachments: readAttachments(value.attachments),
   };
 }
 

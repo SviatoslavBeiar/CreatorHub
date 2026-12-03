@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.7.0
+  version: 0.8.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -1617,6 +1617,719 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/creators/me/media:
+    get:
+      summary: List ready creator media
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: q
+          in: query
+          required: false
+          schema: {type: string, maxLength: 120}
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - IMAGE
+              - VIDEO
+              - AUDIO
+              - DOCUMENT
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LibraryMediaPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    post:
+      summary: Upload and validate one private creator media asset
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: {type: string, format: binary}
+                category: {$ref: '#/components/schemas/MediaCategory'}
+              required:
+                - file
+                - category
+      responses:
+        '201':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LibraryMediaAsset'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/MediaUploadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedUploadMedia'}
+        '429': {$ref: '#/components/responses/MediaUploadBusy'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/media/quota:
+    get:
+      summary: Read storage usage and quota limits
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LibraryMediaQuota'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/media/{mediaId}:
+    parameters:
+      - name: mediaId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Read an owned media asset
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LibraryMediaAsset'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    patch:
+      summary: Update an owned media display name
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LibraryMediaPatch'}
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LibraryMediaAsset'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    delete:
+      summary: Delete an unreferenced owned asset
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Request succeeded.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/posts/{postId}/attachments:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Read ordered attachments and post version
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaAttachmentState'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    put:
+      summary: Replace ordered attachments using the observed post version
+      security:
+        - bearerAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MediaAttachmentUpdate'}
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaAttachmentState'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/media/{mediaId}/access:
+    parameters:
+      - name: mediaId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Authorize a path-scoped media cookie
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: variant
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - original
+              - thumbnail
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaDeliveryGrant'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/media/{mediaId}/content:
+    parameters:
+      - name: mediaId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+            audio/mpeg:
+              schema: {type: string, format: binary}
+            audio/ogg:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            text/plain:
+              schema: {type: string, format: binary}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+            audio/mpeg:
+              schema: {type: string, format: binary}
+            audio/ogg:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            text/plain:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    head:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/media/{mediaId}/thumbnail:
+    parameters:
+      - name: mediaId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    head:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/{creatorSlug}/posts/{postSlug}/media/{attachmentId}/access:
+    parameters:
+      - name: creatorSlug
+        in: path
+        required: true
+        schema: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+      - name: postSlug
+        in: path
+        required: true
+        schema: {type: string, minLength: 3, maxLength: 80, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+      - name: attachmentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Authorize a path-scoped media cookie
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: variant
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - original
+              - thumbnail
+      responses:
+        '200':
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaDeliveryGrant'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/{creatorSlug}/posts/{postSlug}/media/{attachmentId}/content:
+    parameters:
+      - name: creatorSlug
+        in: path
+        required: true
+        schema: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+      - name: postSlug
+        in: path
+        required: true
+        schema: {type: string, minLength: 3, maxLength: 80, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+      - name: attachmentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+            audio/mpeg:
+              schema: {type: string, format: binary}
+            audio/ogg:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            text/plain:
+              schema: {type: string, format: binary}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+            audio/mpeg:
+              schema: {type: string, format: binary}
+            audio/ogg:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            text/plain:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    head:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/{creatorSlug}/posts/{postSlug}/media/{attachmentId}/thumbnail:
+    parameters:
+      - name: creatorSlug
+        in: path
+        required: true
+        schema: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+      - name: postSlug
+        in: path
+        required: true
+        schema: {type: string, minLength: 3, maxLength: 80, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+      - name: attachmentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+    head:
+      summary: Stream or inspect authorized media
+      security:
+        - mediaGrant: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Authorized asset bytes or metadata for HEAD.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+        '206':
+          description: Authorized single byte range.
+          headers:
+            Content-Length:
+              schema: {type: integer, minimum: 0, format: int64}
+            Content-Disposition:
+              description: Safe inline or attachment declaration.
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+            Content-Range:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416':
+          description: The requested range is invalid or unsatisfiable.
+          headers:
+            Content-Range:
+              schema: {type: string}
+        '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
 components:
   parameters:
     CreatorSlug:
@@ -1702,6 +2415,7 @@ components:
       required: true
       schema: { type: string, format: uuid }
   securitySchemes:
+    mediaGrant: {type: apiKey, in: cookie, name: CH-MEDIA}
     csrfHeader:
       type: apiKey
       in: header
@@ -1710,6 +2424,29 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
   responses:
+    MediaUploadTooLarge:
+      description: The request or file exceeds a configured byte limit.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
+    MediaUploadBusy:
+      description: The process is handling the maximum number of concurrent uploads.
+      headers:
+        Retry-After:
+          schema: {type: integer, minimum: 1}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
+    UnsupportedUploadMedia:
+      description: The uploaded contents do not match an allowed file type.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
+    MediaStorageUnavailable:
+      description: Private storage could not complete the request.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
     PostInputTooLarge:
       description: Post JSON exceeds the request byte limit.
       content:
@@ -1784,6 +2521,145 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    MediaCategory:
+      type: string
+      enum:
+        - IMAGE
+        - VIDEO
+        - AUDIO
+        - DOCUMENT
+    LibraryMediaAsset:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        category: {$ref: '#/components/schemas/MediaCategory'}
+        displayName: {type: string, maxLength: 180}
+        contentType: {type: string, maxLength: 32}
+        sizeBytes: {type: integer, minimum: 0, format: int64}
+        width:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        height:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        hasThumbnail: {type: boolean}
+      required:
+        - id
+        - category
+        - displayName
+        - contentType
+        - sizeBytes
+        - width
+        - height
+        - createdAt
+        - updatedAt
+        - hasThumbnail
+    LibraryMediaPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/LibraryMediaAsset'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, minimum: 0}
+      required:
+        - items
+        - page
+        - size
+        - total
+    LibraryMediaQuota:
+      type: object
+      properties:
+        usedBytes: {type: integer, minimum: 0, format: int64}
+        reservedBytes: {type: integer, minimum: 0, format: int64}
+        maximumBytes: {type: integer, minimum: 0, format: int64}
+        availableBytes: {type: integer, minimum: 0, format: int64}
+        limits:
+          type: object
+          properties:
+            IMAGE: {type: integer, minimum: 0, format: int64}
+            VIDEO: {type: integer, minimum: 0, format: int64}
+            AUDIO: {type: integer, minimum: 0, format: int64}
+            DOCUMENT: {type: integer, minimum: 0, format: int64}
+          required:
+            - IMAGE
+            - VIDEO
+            - AUDIO
+            - DOCUMENT
+      required:
+        - usedBytes
+        - reservedBytes
+        - maximumBytes
+        - availableBytes
+        - limits
+    MediaAttachment:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        media: {$ref: '#/components/schemas/LibraryMediaAsset'}
+        caption: {type: string, maxLength: 500}
+        altText: {type: string, maxLength: 250}
+      required:
+        - id
+        - media
+        - caption
+        - altText
+    MediaAttachmentState:
+      type: object
+      properties:
+        version: {type: integer, minimum: 0, maximum: 9007199254740991}
+        attachments:
+          type: array
+          items: {$ref: '#/components/schemas/MediaAttachment'}
+          maxItems: 10
+      required:
+        - version
+        - attachments
+    MediaAttachmentInput:
+      type: object
+      properties:
+        mediaId: {type: string, format: uuid}
+        caption: {type: string, maxLength: 500}
+        altText: {type: string, maxLength: 250}
+      required:
+        - mediaId
+      additionalProperties: false
+    MediaAttachmentUpdate:
+      type: object
+      properties:
+        version: {type: integer, minimum: 0, maximum: 9007199254740991}
+        attachments:
+          type: array
+          items: {$ref: '#/components/schemas/MediaAttachmentInput'}
+          maxItems: 10
+      required:
+        - version
+        - attachments
+      additionalProperties: false
+    MediaDeliveryGrant:
+      type: object
+      properties:
+        url: {type: string, format: uri-reference}
+        expiresAt: {type: string, format: date-time}
+      required:
+        - url
+        - expiresAt
+    LibraryMediaPatch:
+      type: object
+      properties:
+        displayName: {type: string, maxLength: 180}
+        updatedAt: {type: string, format: date-time}
+      required:
+        - displayName
+        - updatedAt
+      additionalProperties: false
     PostInlineSpan:
       type: object
       properties:
@@ -1999,10 +2875,15 @@ components:
             readiness:
               type: array
               items: {type: string}
+            attachments:
+              type: array
+              items: {$ref: '#/components/schemas/MediaAttachment'}
+              maxItems: 10
           required:
             - content
             - tierIds
             - readiness
+            - attachments
     OwnerPostPage:
       type: object
       properties:
@@ -2110,6 +2991,10 @@ components:
           type: array
           items: {$ref: '#/components/schemas/PostBlock'}
           maxItems: 100
+        attachments:
+          type: array
+          items: {$ref: '#/components/schemas/MediaAttachment'}
+          maxItems: 10
       required:
         - id
         - title
@@ -2122,6 +3007,7 @@ components:
         - access
         - following
         - content
+        - attachments
       additionalProperties: false
     LockedPost:
       type: object

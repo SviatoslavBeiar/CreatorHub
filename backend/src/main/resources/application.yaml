@@ -29,8 +29,10 @@ spring:
     change-log: classpath:/db/changelog/db.changelog-master.yaml
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 11MB
+      max-file-size: 250MB
+      max-request-size: 251MB
+      file-size-threshold: 0B
+      resolve-lazily: true
   web:
     error:
       include-message: never
@@ -42,6 +44,15 @@ server:
   forward-headers-strategy: none
 
 creatorhub:
+  library:
+    quota-bytes: ${CREATORHUB_LIBRARY_QUOTA_BYTES:2147483648}
+    max-image-bytes: ${CREATORHUB_LIBRARY_MAX_IMAGE_BYTES:20971520}
+    max-video-bytes: ${CREATORHUB_LIBRARY_MAX_VIDEO_BYTES:262144000}
+    max-audio-bytes: ${CREATORHUB_LIBRARY_MAX_AUDIO_BYTES:52428800}
+    max-document-bytes: ${CREATORHUB_LIBRARY_MAX_DOCUMENT_BYTES:52428800}
+    delivery-ttl: ${CREATORHUB_LIBRARY_DELIVERY_TTL:5m}
+    pending-retention: ${CREATORHUB_LIBRARY_PENDING_RETENTION:1h}
+    cleanup-delay: ${CREATORHUB_LIBRARY_CLEANUP_DELAY:5m}
   post:
     max-page-size: ${CREATORHUB_POST_MAX_PAGE_SIZE:100}
   membership:

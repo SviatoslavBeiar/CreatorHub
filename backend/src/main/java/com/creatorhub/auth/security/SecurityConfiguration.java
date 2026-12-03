@@ -29,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
@@ -38,6 +39,8 @@ public class SecurityConfiguration {
     private static final String MODERATION = "/api/v1/moderation";
     private static final String USERS = "/api/v1/users";
     private static final String CREATORS = "/api/v1/creators";
+    private static final String OWNER_MEDIA = CREATORS + "/me/media";
+    private static final String POST_MEDIA = CREATORS + "/{creatorSlug}/posts/{postSlug}/media/{attachmentId}";
     private static final Set<String> SAFE = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
     @Bean
@@ -85,6 +88,7 @@ public class SecurityConfiguration {
                         .frameOptions(frame -> frame.deny())
                         .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'")))
                 .addFilterBefore(new TrustedOriginFilter(settings.frontendUrl().toString(), json), CsrfFilter.class)
+                .addFilterBefore(new MediaUploadLimitFilter(json), CsrfFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/api/health", AUTH + "/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, AUTH + "/register", AUTH + "/login", AUTH + "/verify-email",
@@ -96,6 +100,11 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/following", CREATORS + "/me/onboarding-status").authenticated()
                         .requestMatchers(HttpMethod.POST, CREATORS + "/onboarding").authenticated()
+                        .requestMatchers(HttpMethod.GET, OWNER_MEDIA + "/*/content", OWNER_MEDIA + "/*/thumbnail",
+                                POST_MEDIA + "/content", POST_MEDIA + "/thumbnail", POST_MEDIA + "/access").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, OWNER_MEDIA + "/*/content", OWNER_MEDIA + "/*/thumbnail",
+                                POST_MEDIA + "/content", POST_MEDIA + "/thumbnail").permitAll()
+                        .requestMatchers(OWNER_MEDIA, OWNER_MEDIA + "/**").hasRole("CREATOR")
                         .requestMatchers(CREATORS + "/me/tiers", CREATORS + "/me/tiers/**").hasRole("CREATOR")
                         .requestMatchers(CREATORS + "/me/posts", CREATORS + "/me/posts/**").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.GET, CREATORS + "/me", CREATORS + "/me/overview").hasRole("CREATOR")
@@ -138,6 +147,37 @@ public class SecurityConfiguration {
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         json.writeValue(response.getOutputStream(), Map.of("type", "about:blank", "title", title,
                 "status", status, "code", code, "detail", detail));
+    }
+
+    private static final class MediaUploadLimitFilter extends OncePerRequestFilter {
+        private final Semaphore uploads = new Semaphore(3);
+        private final ObjectMapper json;
+
+        private MediaUploadLimitFilter(ObjectMapper json) {
+            this.json = json;
+        }
+
+        @Override
+        protected boolean shouldNotFilter(HttpServletRequest request) {
+            return !"POST".equals(request.getMethod())
+                    || !(request.getContextPath() + OWNER_MEDIA).equals(request.getRequestURI());
+        }
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            if (!uploads.tryAcquire()) {
+                response.setHeader(HttpHeaders.RETRY_AFTER, "2");
+                writeProblem(response, json, 429, "Too Many Requests", "media_busy",
+                        "Too many uploads are active. Try again shortly.");
+                return;
+            }
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                uploads.release();
+            }
+        }
     }
 
     private static final class TrustedOriginFilter extends OncePerRequestFilter {

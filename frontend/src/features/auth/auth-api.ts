@@ -1,4 +1,8 @@
 import { requestJson } from '@/shared/api/http-client';
+import {
+  requestMultipartUpload,
+  type UploadOptions,
+} from '@/shared/api/multipart-upload';
 import { ApiError } from '@/shared/api/problem-details';
 import { isInstant, isRecord } from '@/shared/api/response-values';
 
@@ -152,6 +156,27 @@ type WriteOptions = {
   token?: string;
 };
 
+async function writeHeaders(token?: string) {
+  const headers = new Headers({ 'X-XSRF-TOKEN': await csrf() });
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return headers;
+}
+
+async function retryInvalidCsrf<T>(send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status === 403 &&
+      error.problem?.code === 'csrf_invalid'
+    ) {
+      return send();
+    }
+    throw error;
+  }
+}
+
 function write(path: `/${string}`, options?: WriteOptions) {
   return writeWithCsrf(`${authPath}${path}`, options);
 }
@@ -161,7 +186,7 @@ export async function writeWithCsrf(
   { method = 'POST', payload, token }: WriteOptions = {},
 ): Promise<unknown> {
   const send = async () => {
-    const headers = new Headers({ 'X-XSRF-TOKEN': await csrf() });
+    const headers = await writeHeaders(token);
     let body: BodyInit | undefined;
     if (payload instanceof FormData) {
       body = payload;
@@ -169,26 +194,31 @@ export async function writeWithCsrf(
       headers.set('Content-Type', 'application/json');
       body = JSON.stringify(payload);
     }
-    if (token) headers.set('Authorization', `Bearer ${token}`);
     return requestJson(path, {
       method,
       headers,
       body,
     });
   };
-  return withBrowserAuthLock(async () => {
-    try {
-      return await send();
-    } catch (error) {
-      if (
-        error instanceof ApiError &&
-        error.status === 403 &&
-        error.problem?.code === 'csrf_invalid'
-      ) {
-        return send();
-      }
-      throw error;
-    }
+  return withBrowserAuthLock(() => retryInvalidCsrf(send));
+}
+
+export async function uploadWithCsrf(
+  path: `/${string}`,
+  data: FormData,
+  token: string,
+  options: UploadOptions,
+): Promise<unknown> {
+  return retryInvalidCsrf(async () => {
+    // Protect the CSRF handshake and dispatch without blocking logout for the upload duration.
+    const { pending } = await withBrowserAuthLock(async () => {
+      options.signal.throwIfAborted();
+      const headers = await writeHeaders(token);
+      const pending = requestMultipartUpload(path, data, headers, options);
+      void pending.catch(() => undefined);
+      return { pending };
+    });
+    return pending;
   });
 }
 

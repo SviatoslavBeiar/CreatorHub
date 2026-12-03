@@ -57,6 +57,7 @@ export function CreatorStudioRoutes() {
               <NavLink to="/studio/profile">Creator page</NavLink>
               <NavLink to="/studio/preview">Preview</NavLink>
               <NavLink to="/studio/posts">Posts</NavLink>
+              <NavLink to="/studio/media">Media Library</NavLink>
               <NavLink to="/studio/memberships">Memberships</NavLink>
             </nav>
             <Outlet context={profile} />

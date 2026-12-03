@@ -58,7 +58,7 @@ public class ProfileMedia {
     public void discardDetached(UUID owner, UUID id) {
         jdbc.sql("""
                 delete from media_assets m
-                where owner_id = :owner and id = :id
+                where owner_id = :owner and id = :id and purpose <> 'POST_MEDIA'
                 and not exists (
                     select 1 from user_profiles p where p.user_id = :owner and (p.avatar_id = m.id or p.cover_id = m.id)
                 )

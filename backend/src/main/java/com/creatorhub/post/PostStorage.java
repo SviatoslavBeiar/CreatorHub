@@ -121,6 +121,14 @@ class PostStorage {
                 .param("creator", creator).param("id", post.id()).param("version", post.version()).update() == 1;
     }
 
+    boolean advanceVersion(UUID creator, Post post, Instant now) {
+        return jdbc.sql("""
+                update posts set version = version + 1, updated_at = greatest(updated_at, :now)
+                where creator_id = :creator and id = :id and version = :version
+                """).param("creator", creator).param("id", post.id()).param("version", post.version())
+                .param("now", utc(now)).update() == 1;
+    }
+
     JsonNode content(UUID id) {
         String content = jdbc.sql("select content::text from posts where id = :id")
                 .param("id", id).query(String.class).single();

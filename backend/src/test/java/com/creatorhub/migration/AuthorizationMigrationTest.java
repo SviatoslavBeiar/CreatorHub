@@ -33,9 +33,11 @@ class AuthorizationMigrationTest {
     private static final UUID ACTIVE_SESSION = UUID.randomUUID();
     private static final UUID ACTIVE_REFRESH_TOKEN = UUID.randomUUID();
     private static final UUID PERSONAL_AVATAR = UUID.randomUUID();
+    private static final UUID CREATOR_AVATAR = UUID.randomUUID();
     private static final UUID EXISTING_CREATOR = UUID.randomUUID();
     private static final UUID EXISTING_TIER = UUID.randomUUID();
     private static final UUID EXISTING_PRICE = UUID.randomUUID();
+    private static final UUID EXISTING_POST = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
@@ -120,6 +122,26 @@ class AuthorizationMigrationTest {
                     """).param(EXISTING_TIER).update();
             phaseTwo.sql("insert into creator_follows (follower_user_id, creator_id) values (?, ?)")
                     .params(LEGACY_SUSPENDED_USER, EXISTING_CREATOR).update();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("""
+                    insert into media_assets (id, owner_id, storage_key, purpose, content_type, file_size, width, height)
+                    values (?, ?, 'profiles/migration-creator-avatar.jpg', 'CREATOR_AVATAR', 'image/jpeg', 200, 64, 64)
+                    """).params(CREATOR_AVATAR, ACTIVE_USER).update();
+            phaseTwo.sql("update creator_profiles set avatar_media_id = ? where id = ?")
+                    .params(CREATOR_AVATAR, EXISTING_CREATOR).update();
+            phaseTwo.sql("""
+                    insert into posts (id, creator_id, slug, title, teaser, content, status, audience,
+                                       first_published_at, published_at, version)
+                    values (?, ?, 'existing-post', 'Existing post', 'Public migration teaser',
+                        '[{"type":"paragraph","spans":[{"text":"Synthetic migration fixture"}]}]'::jsonb,
+                        'PUBLISHED', 'SELECTED_TIERS', now(), now(), 3)
+                    """).params(EXISTING_POST, EXISTING_CREATOR).update();
+            phaseTwo.sql("insert into post_tiers (post_id, tier_id, creator_id) values (?, ?, ?)")
+                    .params(EXISTING_POST, EXISTING_TIER, EXISTING_CREATOR).update();
+            phaseTwo.sql("insert into post_tags (post_id, tag, sort_order) values (?, 'fixture', 0)")
+                    .param(EXISTING_POST).update();
+            assertThat(phaseTwo.sql("select to_regclass('post_media') is null").query(Boolean.class).single()).isTrue();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -127,7 +149,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("010-posts");
+                .query(String.class).single()).isEqualTo("011-advanced-media");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -162,7 +184,7 @@ class AuthorizationMigrationTest {
     }
 
     @Test
-    void upgradesPopulatedPhaseSixDatabaseWithoutInventingPostsOrChangingMemberships() {
+    void upgradesPopulatedPhaseSevenWithoutChangingMembershipsPostsOrProfileMedia() {
         assertThat(jdbc.sql("select slug from creator_profiles where id = ? and user_id = ?")
                 .params(EXISTING_CREATOR, ACTIVE_USER).query(String.class).single()).isEqualTo("existing-creator");
         assertThat(jdbc.sql("""
@@ -173,9 +195,20 @@ class AuthorizationMigrationTest {
                 .param(EXISTING_TIER).query(String.class).single()).isEqualTo("Subscriber notes");
         assertThat(jdbc.sql("select follower_user_id from creator_follows where creator_id = ?")
                 .param(EXISTING_CREATOR).query(UUID.class).single()).isEqualTo(LEGACY_SUSPENDED_USER);
-        assertThat(jdbc.sql("select count(*) from posts").query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("select count(*) from post_tiers").query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("select count(*) from post_tags").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                select content #>> '{0,spans,0,text}' from posts
+                where id = ? and status = 'PUBLISHED' and audience = 'SELECTED_TIERS' and version = 3
+                """).param(EXISTING_POST).query(String.class).single()).isEqualTo("Synthetic migration fixture");
+        assertThat(jdbc.sql("select tier_id from post_tiers where post_id = ?")
+                .param(EXISTING_POST).query(UUID.class).single()).isEqualTo(EXISTING_TIER);
+        assertThat(jdbc.sql("select tag from post_tags where post_id = ?")
+                .param(EXISTING_POST).query(String.class).single()).isEqualTo("fixture");
+        assertThat(jdbc.sql("""
+                select m.storage_key from media_assets m join creator_profiles c on c.avatar_media_id = m.id
+                where m.id = ? and c.id = ? and m.purpose = 'CREATOR_AVATAR' and m.status = 'READY'
+                """).params(CREATOR_AVATAR, EXISTING_CREATOR).query(String.class).single())
+                .isEqualTo("profiles/migration-creator-avatar.jpg");
+        assertThat(jdbc.sql("select count(*) from post_media").query(Long.class).single()).isZero();
     }
 
     @Test

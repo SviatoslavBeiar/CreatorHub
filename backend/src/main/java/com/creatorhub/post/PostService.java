@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import com.creatorhub.auth.AuthSessions;
 import com.creatorhub.creator.CreatorProfileAccess;
+import com.creatorhub.medialibrary.LibraryAsset;
 import com.creatorhub.membership.PublishedMembershipTiers;
 import com.creatorhub.post.PostModels.Access;
 import com.creatorhub.post.PostModels.Audience;
@@ -26,6 +27,7 @@ import com.creatorhub.post.PostModels.PublicRow;
 import com.creatorhub.post.PostModels.PublicSummary;
 import com.creatorhub.post.PostModels.Status;
 import com.creatorhub.post.PostModels.Transition;
+import com.creatorhub.post.PostAttachments.AttachmentState;
 import com.creatorhub.shared.exception.ApiProblem;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserStatus;
@@ -46,11 +48,12 @@ class PostService {
     private final UserAccounts accounts;
     private final AuthSessions sessions;
     private final PostStorage storage;
+    private final PostAttachments attachments;
     private final Clock clock;
     private final int maxPageSize;
 
     PostService(CreatorProfileAccess creators, PublishedMembershipTiers membership, UserAccounts accounts,
-                AuthSessions sessions, PostStorage storage, Clock clock,
+                AuthSessions sessions, PostStorage storage, PostAttachments attachments, Clock clock,
                 @Value("${creatorhub.post.max-page-size:100}") int maxPageSize) {
         if (maxPageSize < 1 || maxPageSize > 100) {
             throw new IllegalArgumentException("creatorhub.post.max-page-size must be between 1 and 100.");
@@ -60,6 +63,7 @@ class PostService {
         this.accounts = accounts;
         this.sessions = sessions;
         this.storage = storage;
+        this.attachments = attachments;
         this.clock = clock;
         this.maxPageSize = maxPageSize;
     }
@@ -78,6 +82,29 @@ class PostService {
     public OwnerDetail detail(Jwt jwt, UUID id) {
         UUID creator = owner(jwt);
         return detail(creator, post(creator, id));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AttachmentState attachments(Jwt jwt, UUID id) {
+        UUID creator = owner(jwt);
+        Post current = post(creator, id);
+        return new AttachmentState(current.version(), attachments.list(creator, id));
+    }
+
+    @Transactional
+    public AttachmentState replaceAttachments(Jwt jwt, UUID id, PostAttachments.Update update) {
+        UUID creator = creators.lockOwner(jwt);
+        Post current = post(creator, id);
+        requireVersion(current, update.version());
+        if (current.status() == Status.ARCHIVED) {
+            throw conflict("post_not_editable", "Archived posts cannot be edited.");
+        }
+        Instant now = now();
+        attachments.replace(creator, id, update.selections(), now);
+        if (!storage.advanceVersion(creator, current, now)) {
+            throw versionConflict();
+        }
+        return new AttachmentState(current.version() + 1, attachments.list(creator, id));
     }
 
     @Transactional
@@ -192,7 +219,20 @@ class PostService {
         PublicRow row = storage.publicPost(creator, viewer, PostInputs.publicSlug(postSlug), now())
                 .orElseThrow(PostModels::missing);
         PublicSummary summary = summary(row, storage.tags(List.of(row.id())));
-        return summary.access() == Access.FULL_ACCESS ? summary.withContent(storage.content(row.id())) : summary;
+        return summary.access() == Access.FULL_ACCESS
+                ? summary.withContent(storage.content(row.id()), attachments.list(creator, row.id())) : summary;
+    }
+
+    @PreAuthorize("permitAll()")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public LibraryAsset authorizeAttachment(UUID user, UUID session, String creatorSlug, String postSlug, UUID attachment) {
+        if (user != null && !eligibleViewer(user, session)) {
+            throw PostModels.missing();
+        }
+        UUID creator = publicCreator(creatorSlug);
+        PublicRow row = storage.publicPost(creator, user, PostInputs.publicSlug(postSlug), now())
+                .filter(post -> access(post) == Access.FULL_ACCESS).orElseThrow(PostModels::missing);
+        return attachments.find(creator, row.id(), attachment);
     }
 
     @PreAuthorize("permitAll()")
@@ -222,11 +262,16 @@ class PostService {
         }
         UUID id = UUID.fromString(jwt.getSubject());
         UUID session = UUID.fromString(jwt.getClaimAsString("sid"));
-        if (accounts.findById(id).filter(account -> account.status() == UserStatus.ACTIVE).isEmpty()
-                || !sessions.active(id, session)) {
+        if (!eligibleViewer(id, session)) {
             throw new ApiProblem(HttpStatus.UNAUTHORIZED, "invalid_session", "A valid session is required.");
         }
         return id;
+    }
+
+    private boolean eligibleViewer(UUID id, UUID session) {
+        return session != null && accounts.findById(id)
+                .filter(account -> account.status() == UserStatus.ACTIVE).isPresent()
+                && sessions.active(id, session);
     }
 
     private UUID owner(Jwt jwt) {
@@ -253,7 +298,7 @@ class PostService {
         List<String> tags = storage.tags(List.of(id)).getOrDefault(id, List.of());
         List<String> readiness = post.status() == Status.ARCHIVED ? List.of("Archived posts cannot be published.")
                 : readiness(creator, post.audience(), post.teaser(), content, tiers);
-        return OwnerDetail.from(post, tags, content, tiers, readiness);
+        return OwnerDetail.from(post, tags, content, tiers, readiness, attachments.list(creator, id));
     }
 
     private List<PublicSummary> summaries(List<PublicRow> posts) {

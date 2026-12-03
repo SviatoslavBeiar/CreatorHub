@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.UUID;
 
+import com.creatorhub.post.PostAttachments.AttachmentState;
 import com.creatorhub.post.PostModels.OwnerDetail;
 import com.creatorhub.post.PostModels.OwnerSummary;
 import com.creatorhub.post.PostModels.Page;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -66,6 +68,16 @@ class PostController {
     @GetMapping(OWNED)
     OwnerDetail detail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID postId) {
         return posts.detail(jwt, postId);
+    }
+
+    @GetMapping(OWNED + "/attachments")
+    AttachmentState attachments(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID postId) {
+        return posts.attachments(jwt, postId);
+    }
+
+    @PutMapping(path = OWNED + "/attachments", consumes = MediaType.APPLICATION_JSON_VALUE)
+    AttachmentState replaceAttachments(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID postId, InputStream input) {
+        return posts.replaceAttachments(jwt, postId, PostAttachments.parse(body(input)));
     }
 
     @PatchMapping(path = OWNED, consumes = MediaType.APPLICATION_JSON_VALUE)
