@@ -10,6 +10,7 @@ import {
 import { CreatorPresentation } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
 import { PublicMembershipSection } from '@/features/membership/membership-ui';
+import { RecentCreatorPosts } from '@/features/post/post-cards';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
 
@@ -81,6 +82,7 @@ export function PublicCreatorPage() {
                       key={profile.slug}
                       slug={profile.slug}
                     />
+                    <RecentCreatorPosts slug={profile.slug} />
                   </>
                 );
               }}

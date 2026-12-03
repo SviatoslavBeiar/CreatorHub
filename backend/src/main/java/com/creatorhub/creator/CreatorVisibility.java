@@ -2,7 +2,7 @@ package com.creatorhub.creator;
 
 import java.util.UUID;
 
-final class CreatorVisibility {
+public final class CreatorVisibility {
 
     private CreatorVisibility() {}
 
@@ -10,11 +10,11 @@ final class CreatorVisibility {
         return "(%1$s.status = 'ACTIVE' or (%1$s.status = 'SUSPENDED' and %1$s.suspended_until <= :now))".formatted(alias);
     }
 
-    static String published(String creatorAlias, String userAlias) {
+    public static String published(String creatorAlias, String userAlias) {
         return creatorAlias + ".publication_status = 'PUBLISHED' and " + activeAccount(userAlias);
     }
 
-    static String mediaUrl(UUID id) {
+    public static String mediaUrl(UUID id) {
         return id == null ? null : "/api/v1/creators/media/" + id;
     }
 }

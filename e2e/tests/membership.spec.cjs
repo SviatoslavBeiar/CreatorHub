@@ -89,7 +89,8 @@ test('real membership studio, storefront, price history and ownership', async ({
 
     await test.step('Create and price an owned draft in Creator Studio', async () => {
       await page.goto('/studio');
-      await page.getByRole('link', { name: 'Memberships', exact: true }).first().click();
+      await page.getByRole('navigation', { name: 'Creator Studio', exact: true })
+        .getByRole('link', { name: 'Memberships', exact: true }).click();
       await page.getByRole('link', { name: 'Create tier', exact: true }).click();
       await page.getByLabel('Tier name', { exact: true }).fill('Browser Backstage');
       await page.getByLabel('Description', { exact: true }).fill('Go behind the scenes with these studio notes.');

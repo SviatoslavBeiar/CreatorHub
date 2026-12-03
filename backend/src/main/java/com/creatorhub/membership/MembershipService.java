@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.creatorhub.creator.CreatorMembershipAccess;
+import com.creatorhub.creator.CreatorProfileAccess;
 import com.creatorhub.membership.MembershipInputs.Edit;
 import com.creatorhub.membership.MembershipInputs.Offer;
 import com.creatorhub.membership.MembershipModels.Currency;
@@ -38,12 +38,12 @@ import org.springframework.transaction.annotation.Transactional;
 class MembershipService {
     private static final Offers NO_OFFERS = new Offers(null, null);
 
-    private final CreatorMembershipAccess access;
+    private final CreatorProfileAccess access;
     private final MembershipStorage storage;
     private final Clock clock;
     private final long maxAmount;
 
-    MembershipService(CreatorMembershipAccess access, MembershipStorage storage, Clock clock,
+    MembershipService(CreatorProfileAccess access, MembershipStorage storage, Clock clock,
                       @Value("${creatorhub.membership.max-amount-minor}") long maxAmount) {
         if (maxAmount < 1 || maxAmount > MembershipModels.HARD_MAX_AMOUNT) {
             throw new IllegalArgumentException("creatorhub.membership.max-amount-minor must be between 1 and 1000000000.");

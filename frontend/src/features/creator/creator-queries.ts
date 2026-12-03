@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/features/auth/auth-context';
 import { publicMembershipKey } from '@/features/membership/membership-queries';
+import { postReadKey } from '@/features/post/post-queries';
 import type { ProfileImage } from '@/shared/api/profile-media';
 
 import * as api from './creator-api';
@@ -117,6 +118,7 @@ function useOwnedCreatorUpdate<Input>(
         client.invalidateQueries({ queryKey: discoveryKey }),
         client.invalidateQueries({ queryKey: followingKey }),
         client.invalidateQueries({ queryKey: publicMembershipKey }),
+        client.resetQueries({ queryKey: postReadKey }),
         client.invalidateQueries({ queryKey: ownerKey(userId) }),
       ]);
     },
@@ -154,6 +156,7 @@ export function useCreatorImageEditor(purpose: ProfileImage) {
       void client.invalidateQueries({ queryKey: publicKey });
       void client.invalidateQueries({ queryKey: discoveryKey });
       void client.invalidateQueries({ queryKey: followingKey });
+      void client.invalidateQueries({ queryKey: postReadKey });
     },
   });
 }
@@ -164,12 +167,15 @@ export function useFollowCreator(slug: string) {
   return useMutation({
     mutationFn: (value: boolean) =>
       store.authorized((token) => api.follow(token, slug, value)),
-    onSuccess: async () => {
+    onSuccess: async (_, following) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: publicKey }),
         client.invalidateQueries({ queryKey: discoveryKey }),
         client.invalidateQueries({ queryKey: followingKey }),
         client.invalidateQueries({ queryKey: ['creator', 'overview'] }),
+        following
+          ? client.invalidateQueries({ queryKey: postReadKey })
+          : client.resetQueries({ queryKey: postReadKey }),
       ]);
     },
   });

@@ -63,6 +63,16 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Upgraded the existing `creatorhub-runtime` with `docker compose --env-file .local/runtime.env -p creatorhub-runtime up -d --build --wait`. Docker bridge attachment failed initially and recovered after recreating only the stopped application containers. Existing users, profiles, roles, audits, creator profiles and follow rows matched before and after the migration. Both volumes and all six existing objects were verified. The runtime membership smoke passed and its dedicated account was deactivated. The runtime remains running.
 - Review the Phase 06 branch before integrating it. Private archived-tier lists and price history currently have no pagination. Vite still reports a main bundle above 500 kB. Phase 07 posts and content management remain planned.
 
+## Phase 07. Posts and Creator Feed (locally verified)
+
+- Baseline `6388af5` includes the Phase 06 merge and the Compose credential fix. Main CI passed.
+- Implemented bounded rich text, stable creator-owned posts, optimistic draft and lifecycle writes, ordered tags and creator-owned tier selections. [Post contract](docs/post-contract.md)
+- Added audience-aware detail, creator timeline and following feed. Locked responses omit the body completely and paid audiences deny viewers without entitlements.
+- Implemented the Studio editor and private preview, public timeline and post detail, and Following Feed. Type checking, ESLint, formatting, all 68 Vitest tests and the production build passed. The first Chrome run passed six of eight journeys. After scoping Studio navigation, waiting for the saved edit route and using the audience control's accessible role, the targeted post rerun passed. The final `npm --prefix e2e test` run on an isolated Compose database passed all eight journeys with no failures or skips.
+- Java 25 Maven Wrapper `verify` passed all 132 tests with zero failures or skips and packaged the JAR. That includes 115 PostgreSQL tests, 14 post integration tests and five tests using SeaweedFS. Clean installation, Hibernate validation and the populated Phase 06 migration passed.
+- Fresh-credential Compose smoke and standalone Java/Vite verification passed. `creatorhub-runtime` upgraded through `010-posts` and remains healthy. Before any smoke fixtures were created, PostgreSQL records and both volume identities matched the baseline and all six existing media objects were readable. The live smoke confirmed onboarding, membership setup, drafts, publication, follower-only body access, feed, withdrawal and archive. Its dedicated accounts were deactivated.
+- Review the Phase 07 branch before integration. Paid audience access awaits real entitlements. Advanced post media is planned for Phase 08. Vite retains its main-bundle size warning.
+
 ## Later. Billing and payouts
 
 Decide the Stripe Connect charge model and financial liability. Implement onboarding, hosted Checkout, recurring Billing, webhook ingestion, and reconciliation in test mode. Verify duplicates, ordering, renewals, failures, refunds, commissions, and payouts. [Payments design](docs/payments.md)

@@ -42,6 +42,8 @@ server:
   forward-headers-strategy: none
 
 creatorhub:
+  post:
+    max-page-size: ${CREATORHUB_POST_MAX_PAGE_SIZE:100}
   membership:
     max-amount-minor: ${CREATORHUB_MEMBERSHIP_MAX_AMOUNT_MINOR:100000000}
   media:

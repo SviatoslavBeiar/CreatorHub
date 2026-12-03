@@ -186,6 +186,9 @@ export function FollowingPage() {
       <header className="page-heading">
         <h1>Following</h1>
         <p>Published pages from the creators you follow.</p>
+        <Link className="text-link justify-self-start" to="/feed">
+          Open following feed
+        </Link>
       </header>
       <ProfileQueryData
         query={following}

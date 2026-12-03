@@ -62,6 +62,12 @@ Preview the tier and publish it. Publish the creator page separately, then open 
 
 Use the Docker Compose or standalone Java 25 and Vite startup instructions above. For an isolated smoke run with fresh credentials, use the Compose CI smoke command below.
 
+## Verify posts manually
+
+Sign in as a verified creator and open [Studio Posts](http://127.0.0.1:3000/studio/posts). Create a draft with text and tags, save, and use private preview. Publish it and visit `/c/CREATOR_SLUG/posts/POST_SLUG` in a separate window. The creator page must also be published.
+
+For a followers-only post, enter a teaser intended for public display. In a separate account, open the post before following, then follow and verify that the body appears and that the post is listed at [Following Feed](http://127.0.0.1:3000/feed). Unfollow to verify that access is removed. Paid audience previews are available to the owner, and public visitors see the locked teaser. [Post contract](docs/post-contract.md)
+
 ## Initialize the first administrator
 
 Sign up, verify the intended account with Mailpit, and sign in. In the browser's Network panel, find `user.id` in the response to `POST /api/v1/auth/login`. From the repository root, run the following command and replace `ACCOUNT_UUID` with that verified account's UUID.

@@ -60,6 +60,19 @@ export const routes: RouteObject[] = [
       { path: 'discover', element: <DiscoverPeoplePage /> },
       { path: 'become-a-creator', element: <BecomeCreatorPage /> },
       { path: 'c/:slug', element: <PublicCreatorPage /> },
+      {
+        path: 'c/:creatorSlug/posts',
+        lazy: async () => ({
+          Component: (await import('@/pages/post-reader-pages'))
+            .CreatorTimelinePage,
+        }),
+      },
+      {
+        path: 'c/:creatorSlug/posts/:postSlug',
+        lazy: async () => ({
+          Component: (await import('@/pages/post-reader-pages')).PublicPostPage,
+        }),
+      },
       { path: 'discover/creators', element: <CreatorDiscoveryPage /> },
       {
         element: <GuestRoutes />,
@@ -76,6 +89,13 @@ export const routes: RouteObject[] = [
           { path: 'profile', element: <PersonalProfilePage /> },
           { path: 'creator/onboarding', element: <CreatorOnboardingPage /> },
           { path: 'following', element: <FollowingPage /> },
+          {
+            path: 'feed',
+            lazy: async () => ({
+              Component: (await import('@/pages/post-reader-pages'))
+                .FollowingFeedPage,
+            }),
+          },
           { path: 'settings/profile', element: <ProfileSettingsPage /> },
           { path: 'settings/privacy', element: <PrivacySettingsPage /> },
           { path: 'settings/account', element: <AccountSettingsPage /> },
@@ -88,6 +108,34 @@ export const routes: RouteObject[] = [
               { index: true, element: <CreatorStudioPage /> },
               { path: 'profile', element: <CreatorStudioProfilePage /> },
               { path: 'preview', element: <CreatorStudioPreviewPage /> },
+              {
+                path: 'posts',
+                lazy: async () => ({
+                  Component: (await import('@/pages/studio-post-pages'))
+                    .StudioPostsPage,
+                }),
+              },
+              {
+                path: 'posts/new',
+                lazy: async () => ({
+                  Component: (await import('@/pages/studio-post-pages'))
+                    .NewPostPage,
+                }),
+              },
+              {
+                path: 'posts/:postId/edit',
+                lazy: async () => ({
+                  Component: (await import('@/pages/studio-post-pages'))
+                    .EditPostPage,
+                }),
+              },
+              {
+                path: 'posts/:postId/preview',
+                lazy: async () => ({
+                  Component: (await import('@/pages/studio-post-pages'))
+                    .PostPreviewPage,
+                }),
+              },
               {
                 path: 'memberships',
                 lazy: async () => ({
