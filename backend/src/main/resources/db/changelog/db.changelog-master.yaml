@@ -29,3 +29,6 @@ databaseChangeLog:
   - include:
       file: post/010-posts.sql
       relativeToChangelogFile: true
+  - include:
+      file: media/011-advanced-media.sql
+      relativeToChangelogFile: true

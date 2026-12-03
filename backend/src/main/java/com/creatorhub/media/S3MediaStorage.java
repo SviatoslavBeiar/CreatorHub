@@ -2,12 +2,16 @@ package com.creatorhub.media;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import com.creatorhub.shared.exception.ApiProblem;
 import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.UploadObjectArgs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,6 +27,7 @@ class S3MediaStorage implements MediaStorage {
     private static final Logger LOG = LoggerFactory.getLogger(S3MediaStorage.class);
     private final MinioClient client;
     private final MediaSettings settings;
+    private static final long MIN_PART_SIZE = 5L * 1024 * 1024;
 
     S3MediaStorage(MediaSettings settings, Environment environment) {
         this.settings = settings;
@@ -67,6 +72,39 @@ class S3MediaStorage implements MediaStorage {
     }
 
     @Override
+    public void put(String key, Path file, long size, String contentType) {
+        try {
+            if (Files.size(file) != size) {
+                throw new IOException("Unexpected upload file size.");
+            }
+            // The file-backed single PUT streams from disk and leaves no incomplete multipart parts.
+            activeClient().uploadObject(UploadObjectArgs.builder().bucket(settings.bucket()).region(settings.region())
+                    .object(key).contentType(contentType).filename(file.toString(), Math.max(size, MIN_PART_SIZE)).build());
+        } catch (Exception exception) {
+            throw storageFailure(exception);
+        }
+    }
+
+    @Override
+    public InputStream open(String key, long offset, long length) {
+        try {
+            var input = activeClient().getObject(GetObjectArgs.builder().bucket(settings.bucket())
+                    .region(settings.region()).object(key).offset(offset).length(length).build());
+            try {
+                if (!Long.toString(length).equals(input.headers().get("Content-Length"))) {
+                    throw new IOException("Unexpected stored object length.");
+                }
+                return input;
+            } catch (Exception exception) {
+                input.close();
+                throw exception;
+            }
+        } catch (Exception exception) {
+            throw storageFailure(exception);
+        }
+    }
+
+    @Override
     public void delete(String key) {
         try {
             activeClient().removeObject(RemoveObjectArgs.builder().bucket(settings.bucket()).region(settings.region())
@@ -87,11 +125,11 @@ class S3MediaStorage implements MediaStorage {
         if (exception instanceof ApiProblem problem) {
             return problem;
         }
-        LOG.warn("Profile object storage operation failed ({})", exception.getClass().getSimpleName());
+        LOG.warn("Object storage operation failed ({})", exception.getClass().getSimpleName());
         return unavailable();
     }
 
     private static ApiProblem unavailable() {
-        return new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "media_unavailable", "Profile image storage is temporarily unavailable.");
+        return new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "media_unavailable", "Object storage is temporarily unavailable.");
     }
 }

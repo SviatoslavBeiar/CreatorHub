@@ -73,6 +73,16 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Fresh-credential Compose smoke and standalone Java/Vite verification passed. `creatorhub-runtime` upgraded through `010-posts` and remains healthy. Before any smoke fixtures were created, PostgreSQL records and both volume identities matched the baseline and all six existing media objects were readable. The live smoke confirmed onboarding, membership setup, drafts, publication, follower-only body access, feed, withdrawal and archive. Its dedicated accounts were deactivated.
 - Review the Phase 07 branch before integration. Paid audience access awaits real entitlements. Advanced post media is planned for Phase 08. Vite retains its main-bundle size warning.
 
+## Phase 08. Media Library and attachments (locally verified)
+
+- Baseline `73777eb` includes the Phase 07 merge. Main CI passed.
+- Reused private S3 storage. Additive changeset `011-advanced-media` extends the media schema with creator ownership, lifecycle and quota accounting, adds constrained post attachments, and retains profile images. [Media contract](docs/media-contract.md)
+- Implemented versioned post attachments and same-origin, session-bound grants. Every new Range request rechecks current post and viewer authorization. Locked detail carries no media metadata.
+- Implemented the Studio Media Library, picker and authorized previews and playback. Type checking, ESLint, formatting, all 74 Vitest tests and production build passed. Full Chrome regression passed all ten journeys after correcting the inline upload assertion. Both media journeys passed again on the final backend after the proxied health check. An earlier targeted attempt had timed out during session initialization immediately after rebuilding the backend.
+- Java 25 Maven Wrapper `verify` passed 140 tests. The final focused run passed 43 tests and packaged the JAR after moving the upload concurrency guard ahead of multipart parsing. Across those runs, 146 distinct tests passed, including 128 PostgreSQL tests and 18 real object-storage tests. The focused suite covered grant expiry, concurrent quota and attachment/deletion, and storage and database recovery. No tests failed or skipped in those Maven runs.
+- Fresh-credential Compose startup passed. Standalone Java and Vite passed upload, storage quota, private attachment, follower Range delivery, revocation and deletion. `creatorhub-runtime` upgraded through `011-advanced-media` and passed the same smoke through Nginx. Existing rows, both named volumes and all six profile media objects were preserved.
+- The runtime remains running. The isolated browser stack was stopped with its volumes retained. Review the Phase 08 branch before integration. No malware scan or transcoding is configured. Playback depends on browser codec support and Vite retains its main-bundle size warning.
+
 ## Later. Billing and payouts
 
 Decide the Stripe Connect charge model and financial liability. Implement onboarding, hosted Checkout, recurring Billing, webhook ingestion, and reconciliation in test mode. Verify duplicates, ordering, renewals, failures, refunds, commissions, and payouts. [Payments design](docs/payments.md)

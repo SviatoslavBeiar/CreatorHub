@@ -7,6 +7,12 @@ import { FeedbackMessage } from '@/components/feedback-message';
 import { UnsavedProfileWarning } from '@/components/unsaved-profile-warning';
 import { formatMoney } from '@/features/membership/money';
 import { useMembershipWorkspace } from '@/features/membership/membership-queries';
+import { AttachmentEditor } from '@/features/media/attachment-editor';
+import {
+  replaceAttachments,
+  type Attachment,
+} from '@/features/media/media-api';
+import { mediaError } from '@/features/media/media-display';
 import { ApiError } from '@/shared/api/problem-details';
 
 import { PostActions, PostReadiness } from './post-actions';
@@ -34,6 +40,14 @@ type EditorDraft = Omit<PostInput, 'tags' | 'slug'> & {
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const tagPattern = /^[\p{L}\p{N}\s_-]+$/u;
 const studio = '/studio/posts';
+
+function attachmentFields(items: Attachment[]) {
+  return items.map(({ media, caption, altText }) => ({
+    mediaId: media.id,
+    caption: caption.trim(),
+    altText: altText.trim(),
+  }));
+}
 
 function draftFrom(post?: OwnerPostDetail): EditorDraft {
   return {
@@ -227,10 +241,38 @@ export function PostEditor({
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>();
+  const [attachmentError, setAttachmentError] = useState('');
+  const [attachmentNotice, setAttachmentNotice] = useState('');
   const submitting = useRef(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(draftFrom(current));
+  const textDirty =
+    JSON.stringify(draft) !== JSON.stringify(draftFrom(current));
+  const savedAttachments = current?.attachments ?? [];
+  const attachments = pendingAttachments ?? savedAttachments;
+  const attachmentsDirty =
+    Boolean(pendingAttachments) &&
+    JSON.stringify(attachmentFields(attachments)) !==
+      JSON.stringify(attachmentFields(savedAttachments));
+  const dirty = textDirty || attachmentsDirty;
   const write = usePostWrite((token, input: Partial<PostInput>) =>
     save(token, input, current),
+  );
+  const attachmentWrite = usePostWrite(
+    async (
+      token,
+      input: {
+        post: OwnerPostDetail;
+        attachments: Attachment[];
+      },
+    ) => ({
+      ...input.post,
+      ...(await replaceAttachments(
+        token,
+        input.post.id,
+        input.post.version,
+        attachmentFields(input.attachments),
+      )),
+    }),
   );
 
   function markSaved(post: OwnerPostDetail) {
@@ -239,8 +281,19 @@ export function PostEditor({
     setConflict(false);
   }
 
+  function showVersionConflict(failure: unknown) {
+    if (
+      failure instanceof ApiError &&
+      failure.status === 409 &&
+      /stale|version|changed/i.test(
+        `${failure.problem?.code ?? ''} ${failure.problem?.detail ?? ''}`,
+      )
+    )
+      setConflict(true);
+  }
+
   async function submit() {
-    if (submitting.current || !dirty || created || conflict) return;
+    if (submitting.current || !textDirty || created || conflict) return;
     setFeedback('');
     setError('');
     let input: Partial<PostInput>;
@@ -266,14 +319,29 @@ export function PostEditor({
       else setFeedback('Post saved.');
     } catch (failure) {
       setError(postError(failure));
-      if (
-        failure instanceof ApiError &&
-        failure.status === 409 &&
-        /stale|version|changed/i.test(
-          `${failure.problem?.code ?? ''} ${failure.problem?.detail ?? ''}`,
-        )
-      )
-        setConflict(true);
+      showVersionConflict(failure);
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function saveAttachments() {
+    if (submitting.current || !current || !attachmentsDirty || conflict) return;
+    submitting.current = true;
+    setAttachmentError('');
+    setAttachmentNotice('');
+    try {
+      const post = await attachmentWrite.mutateAsync({
+        post: current,
+        attachments,
+      });
+      if (!post) throw new Error('The saved attachments were not returned.');
+      setCurrent(post);
+      setPendingAttachments(undefined);
+      setAttachmentNotice('Attachments saved.');
+    } catch (failure) {
+      setAttachmentError(mediaError(failure));
+      showVersionConflict(failure);
     } finally {
       submitting.current = false;
     }
@@ -343,7 +411,10 @@ export function PostEditor({
           void submit();
         }}
       >
-        <fieldset className="post-editor-fieldset" disabled={write.isPending}>
+        <fieldset
+          className="post-editor-fieldset"
+          disabled={write.isPending || attachmentWrite.isPending}
+        >
           <label className="staff-field">
             Post title
             <input
@@ -475,7 +546,7 @@ export function PostEditor({
             <Button
               type="submit"
               className="button-primary"
-              disabled={!dirty || conflict}
+              disabled={!textDirty || conflict}
             >
               {write.isPending
                 ? 'Saving…'
@@ -497,6 +568,23 @@ export function PostEditor({
           </div>
         </fieldset>
       </form>
+      {current ? (
+        <AttachmentEditor
+          attachments={attachments}
+          changed={attachmentsDirty}
+          disabled={write.isPending || attachmentWrite.isPending || conflict}
+          saving={attachmentWrite.isPending}
+          error={attachmentError}
+          notice={attachmentNotice}
+          onChange={(selection) => {
+            setPendingAttachments(selection);
+            setAttachmentNotice('');
+          }}
+          onSave={() => void saveAttachments()}
+        />
+      ) : (
+        <p className="surface field-hint">Save the draft to attach files.</p>
+      )}
       {confirmReload && reload && (
         <ConfirmationDialog
           title="Discard edits and reload?"
@@ -506,6 +594,9 @@ export function PostEditor({
           formatFailure={postError}
           action={async () => {
             markSaved(await reload());
+            setPendingAttachments(undefined);
+            setAttachmentError('');
+            setAttachmentNotice('');
             setError('');
             setFeedback('Latest version loaded.');
           }}

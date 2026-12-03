@@ -22,7 +22,8 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 | `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
 | `billing` | Provider account references, Checkout, financial records, and settlement reconciliation. |
 | `post` | Post lifecycle, text documents, audiences, tags and read projections for creator timelines and the following feed. Attachments are planned. |
-| `media` | Bounded profile image decoding, image metadata and private S3-compatible object storage. Other asset workflows remain planned. |
+| `media` | Bounded image decoding and private S3-compatible object storage for profiles and post assets. |
+| `medialibrary` | Creator-owned uploads, quota reservations, asset lifecycle, temporary delivery grants and streaming. |
 | `community` | Comments, reactions and bookmarks. Enforces the post's access policy. |
 | `notification` | Delivery preferences, notifications and dispatch. |
 | `analytics` | Derived metrics from approved module data. |
@@ -39,6 +40,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - The creator module uses the same user authority service and private media boundary. It owns publication checks for its own media and resolves stable creator UUIDs for relationships. [Creator contract](creator-contract.md)
 - Membership uses a creator-owned boundary to resolve eligible owners and public creators. Catalog writes serialize under the owner account lock. The module owns tier lifecycle, benefits, ordering, currency and price versions. Billing and content entitlements remain future work. [Membership contract](membership-contract.md)
 - Post uses the same creator boundary and account lock as membership. A narrow membership query validates published tier selections. Public read projections share creator eligibility and resolve publication, follows and audience consistently. Only the full detail response carries a body, and paid audiences grant no viewer entitlement in this phase. [Post contract](post-contract.md)
+- Post attachments use the Media Library's ready asset boundary. Post applies the same audience decision for bodies and asset delivery. The library provides storage and byte ranges while profile media retains its existing paths. [Media contract](media-contract.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime

@@ -5,6 +5,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useOwnCreator } from '@/features/creator/creator-queries';
 import { CreatorPagination } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
+import { PostAttachments } from '@/features/media/media-delivery';
 import type { PublicPostDetail } from '@/features/post/post-api';
 import {
   PostAuthor,
@@ -185,7 +186,16 @@ function Reader({
           {checking && post.audience !== 'PUBLIC' ? (
             <p role="status">Checking post access…</p>
           ) : (
-            <RichTextRenderer content={post.content} />
+            <>
+              <RichTextRenderer content={post.content} />
+              <PostAttachments
+                attachments={post.attachments}
+                publicPost={{
+                  creatorSlug: post.creator.slug,
+                  postSlug: post.slug,
+                }}
+              />
+            </>
           )}
           {followerAudience && canFollow && (
             <FollowButton slug={post.creator.slug} following={post.following} />

@@ -28,7 +28,7 @@ class ModuleArchitectureTest {
                     .should().dependOnClassesThat().resideInAnyPackage(
                             "com.creatorhub.auth..", "com.creatorhub.user..", "com.creatorhub.creator..",
                             "com.creatorhub.membership..", "com.creatorhub.subscription..", "com.creatorhub.billing..",
-                            "com.creatorhub.post..", "com.creatorhub.media..", "com.creatorhub.community..",
+                            "com.creatorhub.post..", "com.creatorhub.media..", "com.creatorhub.medialibrary..", "com.creatorhub.community..",
                             "com.creatorhub.notification..", "com.creatorhub.analytics..",
                             "com.creatorhub.moderation..", "com.creatorhub.admin..");
 

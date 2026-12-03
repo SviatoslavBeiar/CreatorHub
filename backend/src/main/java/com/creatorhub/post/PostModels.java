@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.creatorhub.post.PostAttachments.Attachment;
 import com.creatorhub.shared.exception.ApiProblem;
 import org.springframework.http.HttpStatus;
 import tools.jackson.databind.JsonNode;
@@ -43,11 +44,13 @@ final class PostModels {
 
     record OwnerDetail(UUID id, String title, String slug, String teaser, Status status, Audience audience,
                        List<String> tags, Instant updatedAt, Instant firstPublishedAt, Instant publishedAt,
-                       Instant archivedAt, long version, JsonNode content, List<UUID> tierIds, List<String> readiness) {
-        static OwnerDetail from(Post post, List<String> tags, JsonNode content, List<UUID> tierIds, List<String> readiness) {
+                       Instant archivedAt, long version, JsonNode content, List<UUID> tierIds, List<String> readiness,
+                       List<Attachment> attachments) {
+        static OwnerDetail from(Post post, List<String> tags, JsonNode content, List<UUID> tierIds, List<String> readiness,
+                                List<Attachment> attachments) {
             return new OwnerDetail(post.id(), post.title(), post.slug(), post.teaser(), post.status(), post.audience(),
                     tags, post.updatedAt(), post.firstPublishedAt(), post.publishedAt(), post.archivedAt(), post.version(),
-                    content, tierIds, readiness);
+                    content, tierIds, readiness, attachments);
         }
     }
 
@@ -60,14 +63,15 @@ final class PostModels {
                     tags, row.creator(), access, row.following());
         }
 
-        FullPost withContent(JsonNode content) {
-            return new FullPost(id, slug, title, teaser, audience, publishedAt, tags, creator, access, following, content);
+        FullPost withContent(JsonNode content, List<Attachment> attachments) {
+            return new FullPost(id, slug, title, teaser, audience, publishedAt, tags, creator, access, following, content,
+                    attachments);
         }
     }
 
     record FullPost(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
                     List<String> tags, PublicCreator creator, Access access, boolean following,
-                    JsonNode content) implements PublicDetail {}
+                    JsonNode content, List<Attachment> attachments) implements PublicDetail {}
 
     static ApiProblem invalid(String detail) {
         return new ApiProblem(HttpStatus.BAD_REQUEST, "validation_failed", detail);

@@ -138,16 +138,16 @@ The planned subscription holds `creator_id` and `tier_id` alongside its price so
 
 Entitlements depend on validated state, tier, and access interval. A checkout return or global role does not grant access. Creators may subscribe to other creators; the application rejects self-subscription using the creator's owner account. Write a history entry in the same transaction as each transition. Use restrictive foreign keys for tier prices, subscriptions and their history. Archive retired tiers and prices. Tier benefits may cascade with a deleted unpublished tier.
 
-## Posts (implemented) and advanced media (planned)
+## Posts and creator media (implemented)
 
 ```mermaid
 erDiagram
     creator_profiles ||--o{ posts : publishes
-    creator_profiles ||--o{ media_assets : owns
+    creator_profiles o|--o{ media_assets : owns_library_assets
     posts ||--o{ post_tiers : restricts_to
     membership_tiers ||--o{ post_tiers : qualifies_for
     posts ||--o{ post_media : attaches
-    media_assets ||--o{ post_media : appears_in
+    media_assets ||--o| post_media : may_attach
     posts ||--o{ post_tags : labeled_as
 ```
 
@@ -155,11 +155,11 @@ erDiagram
 | --- | --- | --- |
 | `posts` | `post` | Stable UUID, creator, per-creator slug, title, explicit teaser, JSONB content, status, audience, timestamps and edit version. An owner chronology index and partial publication index support the workspace and timeline. |
 | `post_tiers` | `post` | Unique post and tier pair. Composite foreign keys enforce that both belong to the stored creator. A linked tier cannot be deleted. Archive preserves associations. |
-| `media_assets` | `media` | `creator_id`, `storage_key`, `content_type`, `size_bytes`, optional checksum, `processing_status`, audit timestamps. Store only metadata in PostgreSQL. Unique storage key and `(processing_status, created_at)` for pending work when a worker ships. |
-| `post_media` | `post` | `post_id`, `media_id`, `position`, optional `alt_text`, unique `(post_id, media_id)` and `(post_id, position)`. Reverse index by `media_id` helps unlinked-asset checks. |
+| `media_assets` | `media` and `medialibrary` | Existing profile columns and library-specific creator UUID, category, display name, lifecycle, timestamps and thumbnail key and size. Composite ownership FK ties each library row to its creator and account. Partial indexes cover list, quota and cleanup queries. Bytes remain in private object storage. |
+| `post_media` | `post` | Attachment UUID, post, media, creator, ordered position, caption and alt text. A post cascades its links on eligible draft deletion. An attached asset uses a restrictive FK. Composite FKs enforce same-creator links. Asset UUID is unique across attachments. |
 | `post_tags` | `post` | Normalized plain-text tag with a unique position per post. The reverse index supports timeline tag filtering. No global tag lookup is needed. |
 
-Changeset `010-posts` creates the three implemented post tables without fixtures. Only never-published drafts can be deleted through the workspace. Tier and tag links cascade for such deletes, and previously published posts are retained. The next media phase can authorize attachments through the post audience decision before returning asset access. [Post contract](post-contract.md)
+Changeset `010-posts` creates the three original post tables without fixtures. Changeset `011-advanced-media` extends `media_assets` and creates `post_media`. State guards require READY storage when attaching and preserve referenced media. Ordered attachment changes increment the existing post version. Never-published draft deletion cascades links without deleting the library assets. [Post contract](post-contract.md) · [Media contract](media-contract.md)
 
 ## Billing, settlements, and the Stripe inbox (planned)
 
