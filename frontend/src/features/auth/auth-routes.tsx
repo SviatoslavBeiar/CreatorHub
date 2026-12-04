@@ -1,12 +1,20 @@
 import { useEffect } from 'react';
-import { Navigate, Outlet } from 'react-router';
+import { Navigate, Outlet, useLocation } from 'react-router';
 
 import { AppLayout } from '@/components/app-layout';
 import { AuthLayout } from '@/components/auth-layout';
 import { Button } from '@/components/button';
 import { FeedbackMessage } from '@/components/feedback-message';
+import { isRecord } from '@/shared/api/response-values';
 
 import { useAuth } from './auth-context';
+
+function studioCallback(path: unknown) {
+  return path === '/studio/monetization/return' ||
+    path === '/studio/monetization/refresh'
+    ? path
+    : undefined;
+}
 
 function AuthenticationStatus() {
   const { state, store } = useAuth();
@@ -28,6 +36,7 @@ function AuthenticationStatus() {
 
 export function ProtectedRoutes() {
   const { state, store } = useAuth();
+  const location = useLocation();
   const userId = state.status === 'authenticated' ? state.user.id : undefined;
 
   useEffect(() => {
@@ -49,14 +58,29 @@ export function ProtectedRoutes() {
 
   if (state.status === 'authenticated')
     return <AppLayout key={state.user.id} user={state.user} />;
-  if (state.status === 'guest') return <Navigate to="/login" replace />;
+  if (state.status === 'guest') {
+    const callback = studioCallback(location.pathname);
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={callback ? { callback } : undefined}
+      />
+    );
+  }
   return <AuthenticationStatus />;
 }
 
 export function GuestRoutes() {
   const { state } = useAuth();
-  if (state.status === 'authenticated')
-    return <Navigate to="/dashboard" replace />;
+  const location = useLocation();
+  if (state.status === 'authenticated') {
+    const callback =
+      location.pathname === '/login' && isRecord(location.state)
+        ? studioCallback(location.state.callback)
+        : undefined;
+    return <Navigate to={callback ?? '/dashboard'} replace />;
+  }
   if (state.status === 'guest') return <Outlet />;
   return <AuthenticationStatus />;
 }

@@ -69,3 +69,7 @@ All paths start at `/api/v1`. Every operation below uses a bearer access token. 
 - Users owns the account row and `suspended_until`. A status read calculates expiration using a shared Clock. Existing suspended rows with a null timestamp remain blocked.
 - Administration owns append-only `audit_logs` and `account_restrictions` and exposes the narrow moderation use cases. Moderation owns its own HTTP entry points and uses the administration facade. Both tables reference retained user accounts. One unclosed restriction per user, a unique bootstrap audit event, and indexes for page and filter queries reinforce the transaction rules.
 - Database agent owns new Liquibase files and the changelog master. Backend agent owns Java sources and tests under the admin and moderation packages. Frontend agent owns frontend source and its unit tests, excluding Playwright. The coordinating agent owns remaining integration points, browser journeys and documentation.
+
+## Creator monetization
+
+The `/api/v1/creators/me/monetization` API requires a live session with a directly assigned `CREATOR` role and eligible creator profile. Every action resolves ownership server-side. Mutations also require the browser CSRF token. Staff authority alone confers no monetization access. An account restriction takes precedence over any Stripe capabilities. The exact Connect webhook POST authenticates through a verified Stripe signature and can update existing mappings only. [Payments and Connect](payments.md) · [OpenAPI](openapi.yaml)

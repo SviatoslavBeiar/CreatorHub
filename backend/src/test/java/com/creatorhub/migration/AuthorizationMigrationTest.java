@@ -38,11 +38,12 @@ class AuthorizationMigrationTest {
     private static final UUID EXISTING_TIER = UUID.randomUUID();
     private static final UUID EXISTING_PRICE = UUID.randomUUID();
     private static final UUID EXISTING_POST = UUID.randomUUID();
+    private static final UUID EXISTING_ATTACHMENT = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
     @BeforeAll
-    static void upgradePopulatedPhaseTwoDatabase() throws Exception {
+    static void upgradePopulatedDatabaseThroughPhaseNine() throws Exception {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         jdbc = JdbcClient.create(source);
 
@@ -142,6 +143,20 @@ class AuthorizationMigrationTest {
             phaseTwo.sql("insert into post_tags (post_id, tag, sort_order) values (?, 'fixture', 0)")
                     .param(EXISTING_POST).update();
             assertThat(phaseTwo.sql("select to_regclass('post_media') is null").query(Boolean.class).single()).isTrue();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            assertThat(phaseTwo.sql("select to_regclass('creator_stripe_accounts') is null")
+                    .query(Boolean.class).single()).isTrue();
+            phaseTwo.sql("""
+                    insert into media_assets (id, owner_id, creator_id, storage_key, purpose, content_type,
+                                              file_size, category, display_name)
+                    values (?, ?, ?, 'library/migration-attachment.txt', 'POST_MEDIA', 'text/plain',
+                            42, 'DOCUMENT', 'migration-attachment.txt')
+                    """).params(EXISTING_ATTACHMENT, ACTIVE_USER, EXISTING_CREATOR).update();
+            phaseTwo.sql("""
+                    insert into post_media (post_id, media_id, creator_id, sort_order, caption)
+                    values (?, ?, ?, 0, 'Existing attachment')
+                    """).params(EXISTING_POST, EXISTING_ATTACHMENT, EXISTING_CREATOR).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -149,7 +164,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("011-advanced-media");
+                .query(String.class).single()).isEqualTo("012-stripe-connect");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -184,7 +199,7 @@ class AuthorizationMigrationTest {
     }
 
     @Test
-    void upgradesPopulatedPhaseSevenWithoutChangingMembershipsPostsOrProfileMedia() {
+    void upgradesPopulatedPhaseEightWithoutChangingMembershipsPostsOrMedia() {
         assertThat(jdbc.sql("select slug from creator_profiles where id = ? and user_id = ?")
                 .params(EXISTING_CREATOR, ACTIVE_USER).query(String.class).single()).isEqualTo("existing-creator");
         assertThat(jdbc.sql("""
@@ -208,7 +223,13 @@ class AuthorizationMigrationTest {
                 where m.id = ? and c.id = ? and m.purpose = 'CREATOR_AVATAR' and m.status = 'READY'
                 """).params(CREATOR_AVATAR, EXISTING_CREATOR).query(String.class).single())
                 .isEqualTo("profiles/migration-creator-avatar.jpg");
-        assertThat(jdbc.sql("select count(*) from post_media").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("""
+                select a.storage_key from post_media pm join media_assets a on a.id = pm.media_id
+                where pm.post_id = ? and pm.media_id = ? and pm.caption = 'Existing attachment' and a.status = 'READY'
+                """).params(EXISTING_POST, EXISTING_ATTACHMENT).query(String.class).single())
+                .isEqualTo("library/migration-attachment.txt");
+        assertThat(jdbc.sql("select count(*) from creator_stripe_accounts").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from stripe_webhook_events").query(Long.class).single()).isZero();
     }
 
     @Test

@@ -41,4 +41,9 @@ class ModuleArchitectureTest {
     static final ArchRule webContractsDoNotExposeEntities =
             noClasses().that().areAnnotatedWith(RestController.class).or().resideInAPackage("com.creatorhub..dto..")
                     .should().dependOnClassesThat().areAnnotatedWith(Entity.class);
+
+    @ArchTest
+    static final ArchRule onlyBillingIntegratesWithStripe =
+            noClasses().that().resideOutsideOfPackage("com.creatorhub.billing..")
+                    .should().dependOnClassesThat().resideInAPackage("com.stripe..");
 }

@@ -70,7 +70,11 @@ async function request(
       mediaType === problemMediaType
         ? parseProblemDetails(await readProblemBody(response))
         : undefined;
-    throw new ApiError(response.status, problem);
+    throw new ApiError(
+      response.status,
+      problem,
+      response.headers.get('Retry-After') ?? undefined,
+    );
   }
 
   return response;

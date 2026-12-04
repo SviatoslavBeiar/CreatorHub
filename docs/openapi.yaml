@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.8.0
+  version: 0.9.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -2330,6 +2330,110 @@ paths:
             Content-Range:
               schema: {type: string}
         '503': {$ref: '#/components/responses/MediaStorageUnavailable'}
+  /api/v1/creators/me/monetization:
+    get:
+      operationId: getCreatorMonetization
+      summary: Read the current creator's Stripe Sandbox account status
+      description: Returns locally synchronized status and availability. Checkout is disabled.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': { $ref: '#/components/responses/MonetizationStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/creators/me/monetization/connect:
+    post:
+      operationId: connectCreatorStripeAccount
+      summary: Create or recover the current creator's Stripe Sandbox account
+      security: [{bearerAuth: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [country]
+              additionalProperties: false
+              properties:
+                country: { type: string, pattern: '^[A-Z]{2}$', example: PL }
+      responses:
+        '200': { $ref: '#/components/responses/MonetizationStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/creators/me/monetization/onboarding-link:
+    post:
+      operationId: createStripeOnboardingLink
+      summary: Issue a new temporary Stripe-hosted onboarding link
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200': { $ref: '#/components/responses/StripeHostedLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/creators/me/monetization/refresh:
+    post:
+      operationId: refreshCreatorMonetization
+      summary: Reconcile the current mapping with authoritative Stripe account status
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200': { $ref: '#/components/responses/MonetizationStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/creators/me/monetization/dashboard-link:
+    post:
+      operationId: createStripeDashboardLink
+      summary: Issue a temporary login link to the current creator's Express Dashboard
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200': { $ref: '#/components/responses/StripeHostedLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/webhooks/stripe/connect:
+    post:
+      operationId: receiveStripeConnectEvent
+      summary: Verify and reconcile a signed Stripe Sandbox Connect snapshot event
+      description: Send the original JSON bytes, up to 64 KiB, and the Stripe Connect destination signature. Payment and subscription events are ignored.
+      security: [{stripeConnectSignature: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, object, livemode, created, type]
+              properties:
+                id: { type: string }
+                object: { const: event }
+                livemode: { const: false }
+                created: { type: integer, minimum: 1 }
+                type: { type: string }
+                account: { type: [string, 'null'] }
+      responses:
+        '204': { description: Reconciled, already processed, or intentionally ignored. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413':
+          description: The event exceeds the request byte limit.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '415': { description: The webhook requires application/json. }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
 components:
   parameters:
     CreatorSlug:
@@ -2415,6 +2519,11 @@ components:
       required: true
       schema: { type: string, format: uuid }
   securitySchemes:
+    stripeConnectSignature:
+      type: apiKey
+      in: header
+      name: Stripe-Signature
+      description: Stripe HMAC signature and timestamp for the unmodified request body, verified with a destination-specific secret.
     mediaGrant: {type: apiKey, in: cookie, name: CH-MEDIA}
     csrfHeader:
       type: apiKey
@@ -2424,6 +2533,31 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
   responses:
+    MonetizationStatus:
+      description: Current creator's Sandbox state, with no Stripe identifiers or private requirement details.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/MonetizationStatus' }
+    StripeHostedLink:
+      description: Temporary Stripe URL for the authorized creator. Never cache or log the URL.
+      headers:
+        Cache-Control:
+          schema: { const: no-store }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [url]
+            properties:
+              url: { type: string, format: uri }
+    StripeUnavailable:
+      description: The Sandbox integration is disabled or Stripe could not complete the request. Retry webhook delivery if enabled.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
     MediaUploadTooLarge:
       description: The request or file exceeds a configured byte limit.
       content:
@@ -2521,6 +2655,39 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    MonetizationStatus:
+      type: object
+      required: [enabled, sandbox, status, country, supportedCountries, detailsSubmitted, paymentReady, payoutReady, requirements, lastSyncedAt, fresh, actions, checkoutAvailable]
+      properties:
+        enabled: { type: boolean }
+        sandbox: { const: true }
+        status:
+          enum: [NOT_CONNECTED, CREATING, ONBOARDING_REQUIRED, VERIFICATION_PENDING, READY, RESTRICTED, DISCONNECTED, SYNC_ERROR]
+        country: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        supportedCountries:
+          type: array
+          items: { type: string, pattern: '^[A-Z]{2}$' }
+        detailsSubmitted: { type: boolean }
+        paymentReady: { type: boolean }
+        payoutReady: { type: boolean }
+        requirements:
+          type: object
+          required: [currentlyDue, pastDue, pendingVerification]
+          properties:
+            currentlyDue: { type: integer, minimum: 0 }
+            pastDue: { type: integer, minimum: 0 }
+            pendingVerification: { type: integer, minimum: 0 }
+        lastSyncedAt: { type: [string, 'null'], format: date-time }
+        fresh: { type: boolean }
+        actions:
+          type: object
+          required: [connect, onboarding, refresh, dashboard]
+          properties:
+            connect: { type: boolean }
+            onboarding: { type: boolean }
+            refresh: { type: boolean }
+            dashboard: { type: boolean }
+        checkoutAvailable: { const: false }
     MediaCategory:
       type: string
       enum:

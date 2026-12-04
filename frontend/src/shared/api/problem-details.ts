@@ -19,6 +19,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problem?: ProblemDetails,
+    readonly retryAfter?: string,
   ) {
     super(`API request failed with HTTP ${status}.`);
     this.name = 'ApiError';
