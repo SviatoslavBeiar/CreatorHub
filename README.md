@@ -1,6 +1,6 @@
 # CreatorHub
 
-CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, personal profiles, creator onboarding and publishing, creator discovery and free following, private image storage, and role-based administration. PostgreSQL 18 and Liquibase own relational persistence.
+CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, personal profiles, creator onboarding and publishing, free following, membership catalogs, posts and private media, role-based administration, and optional Stripe Connect Sandbox onboarding. PostgreSQL 18 and Liquibase own relational persistence.
 
 ## Start with Docker Compose
 
@@ -73,6 +73,18 @@ For a followers-only post, enter a teaser intended for public display. In a sepa
 Sign in as a verified creator and open [Media Library](http://127.0.0.1:3000/studio/media). Upload a supported image or a short audio or video file and confirm it appears with its byte size. Open a post draft, select the uploaded asset and save the attachment. Preview privately, then publish the post and open it as a visitor. For a followers-only post, use a separate account to verify that the attachment appears after following and is removed after unfollowing.
 
 Uploads use the same-origin Nginx or Vite proxy. Nginx permits up to 251 MiB for the library request and keeps the existing 11 MiB limit on other API paths. The servlet writes multipart data to disk, up to 250 MiB per file and 251 MiB per request. Category limits and the creator quota may be lowered through the environment. Allow temporary disk space for request bodies and normalized images. No new external service or key is needed. [Media contract](docs/media-contract.md)
+
+## Verify Stripe Connect
+
+Open [Studio Monetization](http://127.0.0.1:3000/studio/monetization) as an eligible creator. With the default configuration it reports Stripe unavailable. To connect a real Sandbox account, configure the ignored runtime environment file, authenticate Stripe CLI to the intended Sandbox and start forwarding Connect events. Use Stripe-hosted onboarding and review payment and payout readiness independently after returning to CreatorHub. Checkout stays unavailable. [Sandbox setup, listener and smoke test](docs/payments.md#sandbox-setup-and-smoke-test)
+
+For standalone development, set the Stripe variables in the backend IntelliJ IDEA run configuration and keep them out of checked-in project settings. Use `CREATORHUB_AUTH_FRONTEND_URL=http://127.0.0.1:5173`, backend port `8081` and the existing Vite `API_PROXY_TARGET=http://127.0.0.1:8081` in WebStorm. Forward the listener to port `8081` for the standalone backend. Both Studio callback URLs derive from the configured frontend origin unless explicitly set to the same exact routes.
+
+For the deterministic browser suite on Windows, set `JAVA_HOME` to Java 25 and use the isolated environment and port settings in [Run checks](#run-checks), including a dedicated `AUTH_KEY_DIRECTORY`. The runner starts Java and Vite against real PostgreSQL, Mailpit and storage with a test-only Stripe gateway. It retains the isolated volumes for inspection and does not use a Stripe account.
+
+```powershell
+powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-stripe
+```
 
 ## Initialize the first administrator
 

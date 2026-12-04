@@ -116,6 +116,27 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: 'monetization',
+                lazy: async () => ({
+                  Component: (await import('@/pages/monetization-pages'))
+                    .MonetizationPage,
+                }),
+              },
+              {
+                path: 'monetization/return',
+                lazy: async () => ({
+                  Component: (await import('@/pages/monetization-pages'))
+                    .MonetizationReturnPage,
+                }),
+              },
+              {
+                path: 'monetization/refresh',
+                lazy: async () => ({
+                  Component: (await import('@/pages/monetization-pages'))
+                    .MonetizationRefreshPage,
+                }),
+              },
+              {
                 path: 'posts',
                 lazy: async () => ({
                   Component: (await import('@/pages/studio-post-pages'))

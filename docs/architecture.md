@@ -20,8 +20,8 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 | `creator` | Creator onboarding, independent creator identity, categories, free follows, discovery and publication policy. |
 | `membership` | Membership tiers, benefits and immutable price revisions. |
 | `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
-| `billing` | Provider account references, Checkout, financial records, and settlement reconciliation. |
-| `post` | Post lifecycle, text documents, audiences, tags and read projections for creator timelines and the following feed. Attachments are planned. |
+| `billing` | Stripe Sandbox connected accounts, hosted onboarding, normalized readiness and the Connect webhook inbox. Checkout and financial records are planned. |
+| `post` | Post lifecycle, text documents, audiences, tags, attachments and read projections for creator timelines and the following feed. |
 | `media` | Bounded image decoding and private S3-compatible object storage for profiles and post assets. |
 | `medialibrary` | Creator-owned uploads, quota reservations, asset lifecycle, temporary delivery grants and streaming. |
 | `community` | Comments, reactions and bookmarks. Enforces the post's access policy. |
@@ -41,6 +41,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - Membership uses a creator-owned boundary to resolve eligible owners and public creators. Catalog writes serialize under the owner account lock. The module owns tier lifecycle, benefits, ordering, currency and price versions. Billing and content entitlements remain future work. [Membership contract](membership-contract.md)
 - Post uses the same creator boundary and account lock as membership. A narrow membership query validates published tier selections. Public read projections share creator eligibility and resolve publication, follows and audience consistently. Only the full detail response carries a body, and paid audiences grant no viewer entitlement in this phase. [Post contract](post-contract.md)
 - Post attachments use the Media Library's ready asset boundary. Post applies the same audience decision for bodies and asset delivery. The library provides storage and byte ranges while profile media retains its existing paths. [Media contract](media-contract.md)
+- Billing uses the creator module's current owner policy. It stores a stable creator UUID and a platform-scoped Stripe mapping. Studio mutations use the owner's current session and CSRF controls. The Connect webhook verifies Stripe independently and can reconcile only an existing mapping. No catalog, post or media policy depends on Stripe onboarding. [ADR 013](adr/0013-stripe-connect.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime

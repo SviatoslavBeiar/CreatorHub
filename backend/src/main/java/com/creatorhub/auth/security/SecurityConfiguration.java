@@ -40,6 +40,8 @@ public class SecurityConfiguration {
     private static final String USERS = "/api/v1/users";
     private static final String CREATORS = "/api/v1/creators";
     private static final String OWNER_MEDIA = CREATORS + "/me/media";
+    private static final String MONETIZATION = CREATORS + "/me/monetization";
+    private static final String STRIPE_CONNECT_WEBHOOK = "/api/v1/webhooks/stripe/connect";
     private static final String POST_MEDIA = CREATORS + "/{creatorSlug}/posts/{postSlug}/media/{attachmentId}";
     private static final Set<String> SAFE = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
@@ -72,8 +74,9 @@ public class SecurityConfiguration {
                             @Override
                             public <F extends CsrfFilter> F postProcess(F filter) {
                                 // The resource-server default skips CSRF when a bearer header is present.
-                                // Keep the SPA's double-submit requirement for every unsafe request.
-                                filter.setRequireCsrfProtectionMatcher(CsrfFilter.DEFAULT_CSRF_MATCHER);
+                                // The exact Stripe POST authenticates independently with a signed body.
+                                filter.setRequireCsrfProtectionMatcher(request ->
+                                        CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request) && !stripeWebhook(request));
                                 return filter;
                             }
                         }))
@@ -91,6 +94,7 @@ public class SecurityConfiguration {
                 .addFilterBefore(new MediaUploadLimitFilter(json), CsrfFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/api/health", AUTH + "/csrf").permitAll()
+                        .requestMatchers(SecurityConfiguration::stripeWebhook).permitAll()
                         .requestMatchers(HttpMethod.POST, AUTH + "/register", AUTH + "/login", AUTH + "/verify-email",
                                 AUTH + "/resend-verification", AUTH + "/forgot-password", AUTH + "/reset-password",
                                 AUTH + "/refresh", AUTH + "/logout").permitAll()
@@ -107,6 +111,9 @@ public class SecurityConfiguration {
                         .requestMatchers(OWNER_MEDIA, OWNER_MEDIA + "/**").hasRole("CREATOR")
                         .requestMatchers(CREATORS + "/me/tiers", CREATORS + "/me/tiers/**").hasRole("CREATOR")
                         .requestMatchers(CREATORS + "/me/posts", CREATORS + "/me/posts/**").hasRole("CREATOR")
+                        .requestMatchers(HttpMethod.GET, MONETIZATION).hasRole("CREATOR")
+                        .requestMatchers(HttpMethod.POST, MONETIZATION + "/connect", MONETIZATION + "/onboarding-link",
+                                MONETIZATION + "/refresh", MONETIZATION + "/dashboard-link").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.GET, CREATORS + "/me", CREATORS + "/me/overview").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.PATCH, CREATORS + "/me").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.POST, CREATORS + "/me/publish", CREATORS + "/me/unpublish",
@@ -138,6 +145,11 @@ public class SecurityConfiguration {
     @Bean
     static RoleHierarchy roleHierarchy() {
         return RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_MODERATOR\nROLE_MODERATOR > ROLE_USER\nROLE_CREATOR > ROLE_USER");
+    }
+
+    private static boolean stripeWebhook(HttpServletRequest request) {
+        return "POST".equals(request.getMethod())
+                && (request.getContextPath() + STRIPE_CONNECT_WEBHOOK).equals(request.getRequestURI());
     }
 
     private static void writeProblem(HttpServletResponse response, ObjectMapper json, int status, String title,

@@ -44,6 +44,19 @@ server:
   forward-headers-strategy: none
 
 creatorhub:
+  stripe:
+    enabled: ${STRIPE_ENABLED:false}
+    mode: ${STRIPE_MODE:sandbox}
+    secret-key: ${STRIPE_SECRET_KEY:}
+    connect-webhook-secret: ${STRIPE_CONNECT_WEBHOOK_SECRET:${STRIPE_WEBHOOK_SECRET:}}
+    platform-account-id: ${STRIPE_PLATFORM_ACCOUNT_ID:}
+    platform-country: ${STRIPE_PLATFORM_COUNTRY:}
+    supported-countries: ${STRIPE_SUPPORTED_COUNTRIES:}
+    frontend-url: ${CREATORHUB_AUTH_FRONTEND_URL:http://127.0.0.1:3000}
+    connect-return-url: ${STRIPE_CONNECT_RETURN_URL:}
+    connect-refresh-url: ${STRIPE_CONNECT_REFRESH_URL:}
+    freshness: ${STRIPE_CONNECT_FRESHNESS:15m}
+    refresh-interval: ${STRIPE_CONNECT_REFRESH_INTERVAL:15s}
   library:
     quota-bytes: ${CREATORHUB_LIBRARY_QUOTA_BYTES:2147483648}
     max-image-bytes: ${CREATORHUB_LIBRARY_MAX_IMAGE_BYTES:20971520}

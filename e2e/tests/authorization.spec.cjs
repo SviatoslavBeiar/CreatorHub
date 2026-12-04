@@ -63,11 +63,15 @@ function bootstrap(project, userId) {
   const envFile = process.env.CREATORHUB_E2E_ENV_FILE ?? '.local/e2e.env';
   const compose = ['compose', '--env-file', envFile, '-p', project];
   const options = { cwd: resolve(__dirname, '../..'), encoding: 'utf8', windowsHide: true, timeout: 60_000 };
-  const binding = execFileSync('docker', [...compose, 'port', 'frontend', '8080'], options).trim();
-  if (binding !== '127.0.0.1:3300') throw new Error('Bootstrap requires the isolated frontend port');
+  const stripeHarness = process.env.CREATORHUB_E2E_STRIPE_CONTROL_TOKEN !== undefined;
+  const servicePort = stripeHarness ? ['postgres', '5432'] : ['frontend', '8080'];
+  const expectedBinding = stripeHarness ? '127.0.0.1:55432' : '127.0.0.1:3300';
+  const binding = execFileSync('docker', [...compose, 'port', ...servicePort], options).trim();
+  if (binding !== expectedBinding) throw new Error('Bootstrap requires the isolated Compose project');
   try {
     execFileSync('docker', [...compose, 'run', '--rm', '--no-deps', '-e',
-      'SPRING_PROFILES_ACTIVE=dev,admin-bootstrap', 'backend', `--creatorhub.bootstrap.user-id=${userId}`], options);
+      'SPRING_PROFILES_ACTIVE=dev,admin-bootstrap', '-e', 'STRIPE_ENABLED=false', 'backend',
+      `--creatorhub.bootstrap.user-id=${userId}`], options);
   } catch (error) {
     throw new Error(`The isolated administrator bootstrap command failed with exit status ${error.status}`);
   }

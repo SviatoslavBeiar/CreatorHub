@@ -161,7 +161,38 @@ erDiagram
 
 Changeset `010-posts` creates the three original post tables without fixtures. Changeset `011-advanced-media` extends `media_assets` and creates `post_media`. State guards require READY storage when attaching and preserve referenced media. Ordered attachment changes increment the existing post version. Never-published draft deletion cascades links without deleting the library assets. [Post contract](post-contract.md) · [Media contract](media-contract.md)
 
-## Billing, settlements, and the Stripe inbox (planned)
+## Stripe Connect accounts and inbox (implemented)
+
+Changeset `012-stripe-connect` creates two billing-owned tables without altering existing profile, catalog, post or media tables. It adds no fixtures.
+
+```mermaid
+erDiagram
+    creator_profiles ||--o{ creator_stripe_accounts : owns
+    creator_stripe_accounts {
+        uuid id PK
+        uuid creator_id FK
+        string environment
+        string platform_account_id
+        string stripe_account_id
+        string country
+        string status
+        bigint version
+    }
+    stripe_webhook_events {
+        uuid id PK
+        string environment
+        string platform_account_id
+        string stripe_event_id
+        string stripe_account_id
+        string status
+        int attempts
+    }
+```
+
+- `creator_stripe_accounts` retains a single mapping per creator, environment and platform, including reserved and disconnected rows. The creator foreign key restricts deletion. Unique indexes enforce ownership and provider-ID identity within the platform and Sandbox scope. The row UUID is the stable creation operation identifier. Country and provider ID checks constrain identity. Capability flags, requirement counts and synchronization timestamps capture only the information needed for readiness. Versioned writes prevent older synchronization attempts from replacing newer outcomes.
+- `stripe_webhook_events` has a unique provider-event key in the same scope. The inbox records the event identity and type, account, attempts, timestamps and a normalized failure code. The identity index supports idempotent delivery and the locked processing lookup. The event has no account foreign key because signed events for unknown accounts can be recorded as ignored. No raw event or onboarding data is stored. [Recovery](payments.md)
+
+## Billing and settlement records (planned)
 
 ```mermaid
 erDiagram
@@ -180,12 +211,6 @@ erDiagram
     payments ||--o{ transfers : allocates
     transfers o|--o{ transfers : reverses
     payments ||--o{ payment_disputes : contested_by
-    stripe_webhook_events {
-        uuid id PK
-        string stripe_event_id
-        string provider_account_id
-        boolean livemode
-    }
 ```
 
 Use the resolved Stripe account context ID and `livemode` across provider records. External IDs have unique `(provider_account_id, livemode, external_id)` indexes per object type when present. Select where Stripe Customer, Price, and subscription IDs reside when the charge model is decided. The subscription reference and provider price mapping must be uniquely resolvable in that scope before enabling checkout. A transfer credits a connected account. A payout can settle many balance movements, so it remains separate from individual transfers.
@@ -200,7 +225,6 @@ Use the resolved Stripe account context ID and `livemode` across provider record
 | `platform_fees` | `billing` | `payment_id`, optional `refund_id`, account and mode, optional external fee entry ID, `kind`, signed `amount_minor`, `currency`, optional `rate_bps` snapshot, `occurred_at`. Unique accounting source per payment and adjustment. Fee collections are positive. Reversals are negative. |
 | `transfers` | `billing` | `payment_id`, `creator_stripe_account_id`, optional `reverses_transfer_id`, external transfer or reversal ID, account and mode, status, signed `amount_minor`, `currency`, `occurred_at`. Index by payment and connected account/time. A reversal references the original transfer. |
 | `payouts` | `billing` | `creator_stripe_account_id`, Stripe payout ID, account and mode, status, `amount_minor`, `currency`, `created_at`, optional `arrival_at`. Index by connected account and time for reconciliation. |
-| `stripe_webhook_events` | `billing` | Stripe event ID, account and mode, event type and API version, `received_at`, `processing_status`, `attempt_count`, optional `next_attempt_at` and `processed_at`, minimized JSONB event data with a retention limit. Unique event ID in context and partial index for pending retry work. Persist only after signature verification. |
 | `payment_disputes` | `billing` | `payment_id`, Stripe dispute ID, account and mode, status, `amount_minor`, `currency`, `reason_code`, opened time, optional evidence due and closed times. Index by payment and open evidence deadline. |
 
 Use restrictive financial foreign keys and validate context and currency consistency across linked records. Tie refund and fee adjustments to the same payment. Within a locked transaction, prevent cumulative successful refunds or reversals from exceeding their source amount. Append corrections as adjustments and retain provider references for reconciliation. Deduplicate both webhook delivery and the business effect because distinct events can describe the same operation. Delay physical deletion of referenced accounts until the financial retention policy permits it. Use atomic transitions with row-level locks for financial effects. Add optimistic version fields only when an editing workflow needs stale-write detection. [Payments design](payments.md)

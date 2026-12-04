@@ -1,0 +1,140 @@
+import { useEffect, useEffectEvent, useRef } from 'react';
+import { Link, useLocation } from 'react-router';
+
+import { Button } from '@/components/button';
+import { FeedbackMessage } from '@/components/feedback-message';
+import { MonetizationPanel } from '@/features/monetization/monetization-panel';
+import {
+  monetizationError,
+  useMonetization,
+} from '@/features/monetization/use-monetization';
+import { ProfileQueryData } from '@/features/profile/profile-ui';
+
+function MonetizationWorkspace({ returning = false }: { returning?: boolean }) {
+  const controls = useMonetization();
+  const { key } = useLocation();
+  const started = useRef<string>(undefined);
+  const summary = controls.query.data;
+  const currentRead =
+    controls.query.isFetchedAfterMount && controls.query.isSuccess;
+  const alreadyReady =
+    currentRead && summary?.fresh && summary.status === 'READY';
+  const canRefresh = Boolean(
+    currentRead && summary?.actions.refresh && !alreadyReady,
+  );
+  const synchronize = useEffectEvent(() => {
+    void controls.run({ kind: 'refresh', returnVisit: key });
+  });
+
+  useEffect(() => {
+    if (!returning || !canRefresh || started.current === key) return;
+    started.current = key;
+    synchronize();
+  }, [returning, canRefresh, key]);
+
+  return (
+    <>
+      <header className="page-heading page-actions">
+        <div>
+          <h1>Monetization</h1>
+          <p>
+            Set up Stripe and check your account’s readiness for future
+            memberships.
+          </p>
+        </div>
+        {controls.query.data?.sandbox && (
+          <span className="badge">Stripe Sandbox</span>
+        )}
+      </header>
+      {returning && (
+        <FeedbackMessage>
+          {controls.refreshed || alreadyReady
+            ? 'Stripe account status updated.'
+            : 'Check your Stripe connection and any remaining steps below.'}
+        </FeedbackMessage>
+      )}
+      {controls.error && (
+        <FeedbackMessage error>{controls.error}</FeedbackMessage>
+      )}
+      {controls.notice && <FeedbackMessage>{controls.notice}</FeedbackMessage>}
+      {!returning && controls.refreshed && (
+        <FeedbackMessage>Stripe account status updated.</FeedbackMessage>
+      )}
+      <ProfileQueryData
+        query={controls.query}
+        loading="Loading monetization settings…"
+        formatFailure={monetizationError}
+      >
+        {(summary) => (
+          <MonetizationPanel summary={summary} controls={controls} />
+        )}
+      </ProfileQueryData>
+      <section className="surface" aria-label="Membership checkout">
+        <h2>Membership checkout</h2>
+        <p>Membership checkout is unavailable.</p>
+        <p className="muted">
+          Sandbox setup does not collect real payments. Membership purchases
+          will be available in a later release.
+        </p>
+      </section>
+    </>
+  );
+}
+
+export function MonetizationPage() {
+  return <MonetizationWorkspace />;
+}
+
+export function MonetizationReturnPage() {
+  return <MonetizationWorkspace returning />;
+}
+
+export function MonetizationRefreshPage() {
+  const controls = useMonetization();
+  return (
+    <>
+      <header className="page-heading">
+        <h1>Renew Stripe onboarding link</h1>
+        <p>
+          Stripe links expire or can be used once. Create a fresh link to pick
+          up where you left off.
+        </p>
+      </header>
+      <ProfileQueryData
+        query={controls.query}
+        loading="Checking your Stripe connection…"
+        formatFailure={monetizationError}
+      >
+        {(summary) => (
+          <section className="surface" aria-label="Renew onboarding link">
+            {summary.actions.onboarding ? (
+              <Button
+                className="button-primary justify-self-start"
+                disabled={Boolean(controls.pending)}
+                onClick={() => void controls.run({ kind: 'onboarding' })}
+              >
+                {controls.pending
+                  ? 'Opening Stripe…'
+                  : 'Create a new onboarding link'}
+              </Button>
+            ) : (
+              <p>
+                A new link is unavailable for this Stripe connection. Check your
+                account status in Monetization.
+              </p>
+            )}
+            {controls.error && (
+              <FeedbackMessage error>{controls.error}</FeedbackMessage>
+            )}
+            <Link
+              className="text-link justify-self-start"
+              to="/studio/monetization"
+            >
+              Back to Monetization
+            </Link>
+          </section>
+        )}
+      </ProfileQueryData>
+    </>
+  );
+}
