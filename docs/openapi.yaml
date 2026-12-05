@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.9.0
+  version: 0.10.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -2334,7 +2334,7 @@ paths:
     get:
       operationId: getCreatorMonetization
       summary: Read the current creator's Stripe Sandbox account status
-      description: Returns locally synchronized status and availability. Checkout is disabled.
+      description: Returns locally synchronized status and Sandbox Checkout availability.
       security: [{bearerAuth: []}]
       responses:
         '200': { $ref: '#/components/responses/MonetizationStatus' }
@@ -2434,8 +2434,141 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '415': { description: The webhook requires application/json. }
         '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/billing/checkout/sessions:
+    post:
+      operationId: startMembershipCheckout
+      summary: Reserve or resume checkout for a current published offer
+      security: [{bearerAuth: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tierPriceId]
+              additionalProperties: false
+              properties:
+                tierPriceId: {type: string, format: uuid}
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/billing/checkout/sessions/{checkoutId}:
+    parameters: [{ $ref: '#/components/parameters/CheckoutId' }]
+    get:
+      operationId: getMembershipCheckout
+      summary: Read the current subscriber’s persisted checkout status
+      security: [{bearerAuth: []}]
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/billing/checkout/sessions/{checkoutId}/refresh:
+    parameters: [{ $ref: '#/components/parameters/CheckoutId' }]
+    post:
+      operationId: refreshMembershipCheckout
+      summary: Reconcile this subscriber’s checkout with Stripe
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/billing/checkout/sessions/{checkoutId}/expire:
+    parameters: [{ $ref: '#/components/parameters/CheckoutId' }]
+    post:
+      operationId: expireMembershipCheckout
+      summary: Request expiration and reconcile the provider result
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/billing/checkout/sessions/{checkoutId}/resume:
+    parameters: [{ $ref: '#/components/parameters/CheckoutId' }]
+    post:
+      operationId: resumeMembershipCheckout
+      summary: Reopen the same eligible Stripe checkout without creating a replacement
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/users/me/payments:
+    get:
+      operationId: getOwnStripePayments
+      summary: List the current subscriber’s confirmed initial payments
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutHistory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/users/me/memberships:
+    get:
+      operationId: getOwnStripeMemberships
+      summary: List the current subscriber’s purchased membership records
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': { $ref: '#/components/responses/CheckoutHistory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/users/me/payments/{paymentId}:
+    get:
+      operationId: getOwnStripePayment
+      summary: Read one of the subscriber’s confirmed initial payments
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: paymentId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: A single owner-scoped initial payment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutHistoryEntry' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/webhooks/stripe/platform:
+    post:
+      operationId: receiveStripePlatformEvent
+      summary: Reconcile a signed Stripe Sandbox platform billing event
+      description: Send original JSON bytes, up to 64 KiB, with the platform destination signature.
+      security: [{stripePlatformSignature: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '204': {description: Reconciled or durably recorded for recovery.}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': {description: The event exceeds the request byte limit.}
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
 components:
   parameters:
+    CheckoutId:
+      name: checkoutId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CreatorSlug:
       name: slug
       in: path
@@ -2519,6 +2652,11 @@ components:
       required: true
       schema: { type: string, format: uuid }
   securitySchemes:
+    stripePlatformSignature:
+      type: apiKey
+      in: header
+      name: Stripe-Signature
+      description: Signature from the Stripe platform billing destination.
     stripeConnectSignature:
       type: apiKey
       in: header
@@ -2533,6 +2671,23 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
   responses:
+    CheckoutStatus:
+      description: Owner-scoped status. Only start and resume can return a hosted URL.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CheckoutStatus' }
+    CheckoutHistory:
+      description: Owner-scoped payment or membership history.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, total, page, size]
+            properties:
+              items: {type: array, items: {$ref: '#/components/schemas/CheckoutHistoryEntry'}}
+              total: {type: integer, minimum: 0}
+              page: {type: integer, minimum: 0}
+              size: {type: integer, minimum: 1}
     MonetizationStatus:
       description: Current creator's Sandbox state, with no Stripe identifiers or private requirement details.
       content:
@@ -2655,9 +2810,36 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    CheckoutHistoryEntry:
+      allOf:
+        - $ref: '#/components/schemas/CheckoutStatus'
+        - type: object
+          required: [checkoutId, initialPaymentStatus]
+          properties:
+            checkoutId: {type: string, format: uuid}
+            initialPaymentStatus: {enum: [PENDING, CONFIRMED, FAILED]}
+    CheckoutStatus:
+      type: object
+      required: [id, tierPriceId, status, creatorSlug, creatorName, tierName, amountMinor, currency, billingInterval, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        tierPriceId: {type: string, format: uuid}
+        status:
+          enum: [CREATING, OPEN, PROCESSING, PAYMENT_CONFIRMED, EXPIRED, FAILED, REQUIRES_RECONCILIATION]
+        creatorSlug: {type: string}
+        creatorName: {type: string}
+        tierName: {type: string}
+        amountMinor: {type: integer, minimum: 200, maximum: 99999999}
+        currency: {const: PLN}
+        billingInterval: {enum: [MONTHLY, YEARLY]}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: [string, 'null'], format: date-time}
+        paidAt: {type: [string, 'null'], format: date-time}
+        subscriptionStatus: {type: [string, 'null']}
+        url: {type: [string, 'null'], format: uri}
     MonetizationStatus:
       type: object
-      required: [enabled, sandbox, status, country, supportedCountries, detailsSubmitted, paymentReady, payoutReady, requirements, lastSyncedAt, fresh, actions, checkoutAvailable]
+      required: [enabled, sandbox, status, country, supportedCountries, detailsSubmitted, paymentReady, payoutReady, requirements, lastSyncedAt, fresh, actions, checkoutEnabled, checkoutAvailable]
       properties:
         enabled: { type: boolean }
         sandbox: { const: true }
@@ -2687,7 +2869,8 @@ components:
             onboarding: { type: boolean }
             refresh: { type: boolean }
             dashboard: { type: boolean }
-        checkoutAvailable: { const: false }
+        checkoutEnabled: {type: boolean}
+        checkoutAvailable: {type: boolean}
     MediaCategory:
       type: string
       enum:
@@ -3225,6 +3408,8 @@ components:
     PublicMembershipPrice:
       type: object
       properties:
+        tierPriceId: {type: string, format: uuid}
+        checkoutAvailable: {type: boolean}
         amountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
         currency: {$ref: '#/components/schemas/MembershipCurrency'}
         billingInterval:
@@ -3233,6 +3418,8 @@ components:
             - MONTHLY
             - YEARLY
       required:
+        - tierPriceId
+        - checkoutAvailable
         - amountMinor
         - currency
         - billingInterval

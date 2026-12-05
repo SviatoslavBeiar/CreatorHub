@@ -20,7 +20,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 | `creator` | Creator onboarding, independent creator identity, categories, free follows, discovery and publication policy. |
 | `membership` | Membership tiers, benefits and immutable price revisions. |
 | `subscription` | Membership lifecycle and entitlement decisions from confirmed billing outcomes. |
-| `billing` | Stripe Sandbox connected accounts, hosted onboarding, normalized readiness and the Connect webhook inbox. Checkout and financial records are planned. |
+| `billing` | Stripe Sandbox Connect, platform catalog and customer synchronization, Checkout reservations, initial payment evidence and separate signed inboxes. |
 | `post` | Post lifecycle, text documents, audiences, tags, attachments and read projections for creator timelines and the following feed. |
 | `media` | Bounded image decoding and private S3-compatible object storage for profiles and post assets. |
 | `medialibrary` | Creator-owned uploads, quota reservations, asset lifecycle, temporary delivery grants and streaming. |
@@ -42,6 +42,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - Post uses the same creator boundary and account lock as membership. A narrow membership query validates published tier selections. Public read projections share creator eligibility and resolve publication, follows and audience consistently. Only the full detail response carries a body, and paid audiences grant no viewer entitlement in this phase. [Post contract](post-contract.md)
 - Post attachments use the Media Library's ready asset boundary. Post applies the same audience decision for bodies and asset delivery. The library provides storage and byte ranges while profile media retains its existing paths. [Media contract](media-contract.md)
 - Billing uses the creator module's current owner policy. It stores a stable creator UUID and a platform-scoped Stripe mapping. Studio mutations use the owner's current session and CSRF controls. The Connect webhook verifies Stripe independently and can reconcile only an existing mapping. No catalog, post or media policy depends on Stripe onboarding. [ADR 013](adr/0013-stripe-connect.md)
+- Checkout resolves eligibility and an immutable catalog offer server-side. The billing-owned reservation coordinates checkout creation and independent platform events. Financial reconciliation stores initial subscription identity and payment history without exposing it through the post entitlement boundary. [ADR 014](adr/0014-stripe-checkout.md)
 - The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
 
 ## HTTP and runtime

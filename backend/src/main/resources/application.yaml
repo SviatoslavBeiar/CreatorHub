@@ -57,6 +57,13 @@ creatorhub:
     connect-refresh-url: ${STRIPE_CONNECT_REFRESH_URL:}
     freshness: ${STRIPE_CONNECT_FRESHNESS:15m}
     refresh-interval: ${STRIPE_CONNECT_REFRESH_INTERVAL:15s}
+    checkout:
+      enabled: ${STRIPE_CHECKOUT_ENABLED:false}
+      platform-webhook-secret: ${STRIPE_PLATFORM_WEBHOOK_SECRET:}
+      platform-fee-percent: ${STRIPE_PLATFORM_FEE_PERCENT:10}
+      session-ttl: ${STRIPE_CHECKOUT_SESSION_TTL:1h}
+      success-url: ${STRIPE_CHECKOUT_SUCCESS_URL:}
+      cancel-url: ${STRIPE_CHECKOUT_CANCEL_URL:}
   library:
     quota-bytes: ${CREATORHUB_LIBRARY_QUOTA_BYTES:2147483648}
     max-image-bytes: ${CREATORHUB_LIBRARY_MAX_IMAGE_BYTES:20971520}

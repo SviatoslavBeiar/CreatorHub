@@ -14,6 +14,8 @@ export type PublicPrice = {
   amountMinor: number;
   currency: Currency;
   billingInterval: BillingInterval;
+  tierPriceId?: string;
+  checkoutAvailable?: boolean;
 };
 export type Price = PublicPrice & {
   id: string;
@@ -95,6 +97,13 @@ function readPriceTerms(value: unknown): PublicPrice {
     amountMinor: value.amountMinor,
     currency: value.currency,
     billingInterval: value.billingInterval,
+    ...(typeof value.tierPriceId === 'string' &&
+    typeof value.checkoutAvailable === 'boolean'
+      ? {
+          tierPriceId: value.tierPriceId,
+          checkoutAvailable: value.checkoutAvailable,
+        }
+      : {}),
   };
 }
 

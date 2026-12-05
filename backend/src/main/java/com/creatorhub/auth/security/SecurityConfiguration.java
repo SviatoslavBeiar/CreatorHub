@@ -42,6 +42,8 @@ public class SecurityConfiguration {
     private static final String OWNER_MEDIA = CREATORS + "/me/media";
     private static final String MONETIZATION = CREATORS + "/me/monetization";
     private static final String STRIPE_CONNECT_WEBHOOK = "/api/v1/webhooks/stripe/connect";
+    private static final String STRIPE_PLATFORM_WEBHOOK = "/api/v1/webhooks/stripe/platform";
+    private static final String CHECKOUT = "/api/v1/billing/checkout/sessions";
     private static final String POST_MEDIA = CREATORS + "/{creatorSlug}/posts/{postSlug}/media/{attachmentId}";
     private static final Set<String> SAFE = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
@@ -102,6 +104,10 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.DELETE, AUTH + "/sessions/*").authenticated()
                         .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, USERS + "/me/payments", USERS + "/me/payments/*",
+                                USERS + "/me/memberships", CHECKOUT + "/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, CHECKOUT, CHECKOUT + "/*/refresh", CHECKOUT + "/*/expire",
+                                CHECKOUT + "/*/resume").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/following", CREATORS + "/me/onboarding-status").authenticated()
                         .requestMatchers(HttpMethod.POST, CREATORS + "/onboarding").authenticated()
                         .requestMatchers(HttpMethod.GET, OWNER_MEDIA + "/*/content", OWNER_MEDIA + "/*/thumbnail",
@@ -149,7 +155,8 @@ public class SecurityConfiguration {
 
     private static boolean stripeWebhook(HttpServletRequest request) {
         return "POST".equals(request.getMethod())
-                && (request.getContextPath() + STRIPE_CONNECT_WEBHOOK).equals(request.getRequestURI());
+                && ((request.getContextPath() + STRIPE_CONNECT_WEBHOOK).equals(request.getRequestURI())
+                || (request.getContextPath() + STRIPE_PLATFORM_WEBHOOK).equals(request.getRequestURI()));
     }
 
     private static void writeProblem(HttpServletResponse response, ObjectMapper json, int status, String title,

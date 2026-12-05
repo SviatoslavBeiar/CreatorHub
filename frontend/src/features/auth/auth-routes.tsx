@@ -5,15 +5,38 @@ import { AppLayout } from '@/components/app-layout';
 import { AuthLayout } from '@/components/auth-layout';
 import { Button } from '@/components/button';
 import { FeedbackMessage } from '@/components/feedback-message';
+import { isCheckoutId, isCreatorSlug } from '@/features/billing/billing-api';
 import { isRecord } from '@/shared/api/response-values';
 
 import { useAuth } from './auth-context';
 
-function studioCallback(path: unknown) {
-  return path === '/studio/monetization/return' ||
-    path === '/studio/monetization/refresh'
-    ? path
-    : undefined;
+function safeCallback(path: unknown) {
+  if (
+    typeof path !== 'string' ||
+    path.length > 200 ||
+    !path.startsWith('/') ||
+    path.startsWith('//')
+  )
+    return undefined;
+  const url = URL.parse(path, 'https://creatorhub.invalid');
+  if (url?.origin !== 'https://creatorhub.invalid') return undefined;
+  if (
+    url.pathname === '/studio/monetization/return' ||
+    url.pathname === '/studio/monetization/refresh'
+  )
+    return url.pathname;
+  if (
+    url.pathname === '/checkout/success' ||
+    url.pathname === '/checkout/cancel'
+  ) {
+    const checkoutId = url.searchParams.get('checkoutId');
+    return isCheckoutId(checkoutId)
+      ? `${url.pathname}?checkoutId=${checkoutId}`
+      : undefined;
+  }
+  if (url.pathname.startsWith('/c/') && isCreatorSlug(url.pathname.slice(3)))
+    return url.pathname;
+  return undefined;
 }
 
 function AuthenticationStatus() {
@@ -59,7 +82,7 @@ export function ProtectedRoutes() {
   if (state.status === 'authenticated')
     return <AppLayout key={state.user.id} user={state.user} />;
   if (state.status === 'guest') {
-    const callback = studioCallback(location.pathname);
+    const callback = safeCallback(location.pathname + location.search);
     return (
       <Navigate
         to="/login"
@@ -77,7 +100,7 @@ export function GuestRoutes() {
   if (state.status === 'authenticated') {
     const callback =
       location.pathname === '/login' && isRecord(location.state)
-        ? studioCallback(location.state.callback)
+        ? safeCallback(location.state.callback)
         : undefined;
     return <Navigate to={callback ?? '/dashboard'} replace />;
   }

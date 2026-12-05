@@ -73,3 +73,7 @@ All paths start at `/api/v1`. Every operation below uses a bearer access token. 
 ## Creator monetization
 
 The `/api/v1/creators/me/monetization` API requires a live session with a directly assigned `CREATOR` role and eligible creator profile. Every action resolves ownership server-side. Mutations also require the browser CSRF token. Staff authority alone confers no monetization access. An account restriction takes precedence over any Stripe capabilities. The exact Connect webhook POST authenticates through a verified Stripe signature and can update existing mappings only. [Payments and Connect](payments.md) · [OpenAPI](openapi.yaml)
+
+## Purchases and payment history
+
+An active authenticated subscriber can purchase another eligible creator’s current published offer. CreatorHub resolves destination and amounts independently of the browser. The subscriber’s user UUID scopes checkout and payment history reads and checkout mutations. Browser POSTs require CSRF. Platform webhook verification is limited to the exact billing webhook route and uses its own destination secret. A confirmed payment leaves content access unchanged.

@@ -32,7 +32,7 @@ final class ConnectModels {
 
     record Summary(boolean enabled, boolean sandbox, Status status, String country, List<String> supportedCountries,
                    boolean detailsSubmitted, boolean paymentReady, boolean payoutReady, Requirements requirements,
-                   Instant lastSyncedAt, boolean fresh, Actions actions, boolean checkoutAvailable) {}
+                   Instant lastSyncedAt, boolean fresh, Actions actions, boolean checkoutEnabled, boolean checkoutAvailable) {}
 
     record ConnectedAccount(UUID id, String stripeAccountId, String country, Status status, boolean detailsSubmitted,
                             boolean cardPaymentsActive, boolean transfersActive, boolean chargesEnabled,
@@ -53,7 +53,7 @@ final class ConnectModels {
                     && now.isBefore(lastSyncedAt.plus(settings.freshness()));
         }
 
-        Summary summary(StripeConnectSettings settings, Instant now, boolean platformAvailable) {
+        Summary summary(StripeConnectSettings settings, Instant now, boolean platformAvailable, boolean checkoutEnabled) {
             boolean fresh = platformAvailable && freshAt(settings, now);
             boolean usable = fresh && detailsSubmitted && !providerRestricted && requirements.pastDue() == 0;
             boolean paymentReady = usable && transfersActive && cardPaymentsActive && chargesEnabled;
@@ -64,14 +64,14 @@ final class ConnectModels {
             return new Summary(true, true, displayStatus, country, settings.supportedCountries(), detailsSubmitted,
                     paymentReady, payoutReady, requirements, lastSyncedAt, fresh,
                     new Actions(creationRetryAvailable(now), showOnboarding, connected(), connected() && detailsSubmitted),
-                    false);
+                    checkoutEnabled, checkoutEnabled && paymentReady && settings.platformCountry().equals(country));
         }
     }
 
-    static Summary initial(StripeConnectSettings settings) {
+    static Summary initial(StripeConnectSettings settings, boolean checkoutEnabled) {
         return new Summary(settings.enabled(), true, Status.NOT_CONNECTED, null,
                 settings.enabled() ? settings.supportedCountries() : List.of(), false, false, false,
                 new Requirements(0, 0, 0), null, false,
-                new Actions(settings.enabled(), false, false, false), false);
+                new Actions(settings.enabled(), false, false, false), checkoutEnabled, false);
     }
 }

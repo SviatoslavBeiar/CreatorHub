@@ -74,6 +74,7 @@ const unconnected: Monetization = {
     dashboard: false,
   },
   checkoutAvailable: false,
+  checkoutEnabled: false,
 };
 const onboarding: Monetization = {
   ...unconnected,
@@ -204,6 +205,24 @@ describe('creator monetization', () => {
     ).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Connect with Stripe' }),
+    ).toBeNull();
+  });
+
+  it('displays Sandbox checkout availability from the backend', async () => {
+    boot(() =>
+      Response.json({
+        ...onboarding,
+        status: 'READY',
+        detailsSubmitted: true,
+        paymentReady: true,
+        payoutReady: true,
+        checkoutEnabled: true,
+        checkoutAvailable: true,
+      }),
+    );
+    await screen.findByText('Ready to accept Sandbox membership purchases.');
+    expect(
+      screen.queryByText('Membership checkout is unavailable.'),
     ).toBeNull();
   });
 

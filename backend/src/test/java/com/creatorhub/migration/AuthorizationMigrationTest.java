@@ -43,7 +43,7 @@ class AuthorizationMigrationTest {
     private static JdbcClient jdbc;
 
     @BeforeAll
-    static void upgradePopulatedDatabaseThroughPhaseNine() throws Exception {
+    static void upgradePopulatedDatabaseThroughPhaseTen() throws Exception {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         jdbc = JdbcClient.create(source);
 
@@ -157,6 +157,21 @@ class AuthorizationMigrationTest {
                     insert into post_media (post_id, media_id, creator_id, sort_order, caption)
                     values (?, ?, ?, 0, 'Existing attachment')
                     """).params(EXISTING_POST, EXISTING_ATTACHMENT, EXISTING_CREATOR).update();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("""
+                    insert into creator_stripe_accounts
+                      (id, creator_id, environment, platform_account_id, stripe_account_id, country, status, created_at, updated_at)
+                    values (gen_random_uuid(), ?, 'sandbox', 'acct_MigrationPlatform', 'acct_MigrationCreator', 'PL',
+                            'ONBOARDING_REQUIRED', now(), now())
+                    """).param(EXISTING_CREATOR).update();
+            phaseTwo.sql("""
+                    insert into stripe_webhook_events
+                      (id, environment, platform_account_id, stripe_event_id, event_type, stripe_account_id,
+                       status, attempts, received_at, last_attempt_at, processed_at)
+                    values (gen_random_uuid(), 'sandbox', 'acct_MigrationPlatform', 'evt_MigrationConnect',
+                            'account.updated', 'acct_MigrationCreator', 'PROCESSED', 1, now(), now(), now())
+                    """).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -164,7 +179,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("012-stripe-connect");
+                .query(String.class).single()).isEqualTo("014-stripe-initial-payment");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -228,8 +243,35 @@ class AuthorizationMigrationTest {
                 where pm.post_id = ? and pm.media_id = ? and pm.caption = 'Existing attachment' and a.status = 'READY'
                 """).params(EXISTING_POST, EXISTING_ATTACHMENT).query(String.class).single())
                 .isEqualTo("library/migration-attachment.txt");
-        assertThat(jdbc.sql("select count(*) from creator_stripe_accounts").query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("select count(*) from stripe_webhook_events").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select stripe_account_id from creator_stripe_accounts where creator_id = ?")
+                .param(EXISTING_CREATOR).query(String.class).single()).isEqualTo("acct_MigrationCreator");
+        assertThat(jdbc.sql("select status from stripe_webhook_events where stripe_event_id = 'evt_MigrationConnect'")
+                .query(String.class).single()).isEqualTo("PROCESSED");
+    }
+
+    @Test
+    void preventsConcurrentCheckoutForTheSameSubscriberAndCreatorUntilExpiration() {
+        UUID subscriber = UUID.randomUUID();
+        insertAccount(jdbc, subscriber, "migration_buyer", "ACTIVE");
+        UUID first = UUID.randomUUID();
+        UUID competing = UUID.randomUUID();
+        var reservationSql = """
+                insert into checkout_sessions (
+                    id, subscriber_user_id, creator_id, tier_id, tier_price_id, platform_account_id, environment,
+                    destination_account_id, creator_slug, creator_name, tier_name, amount_minor, currency,
+                    billing_interval, fee_percent, status, success_url, cancel_url, created_at, updated_at)
+                values (?, ?, ?, ?, ?, 'acct_MigrationPlatform', 'sandbox', 'acct_MigrationCreator',
+                    'existing-creator', 'Existing Creator', 'Existing Tier', 500, 'PLN', 'MONTHLY', 10,
+                    'CREATING', 'http://localhost/checkout/success', 'http://localhost/checkout/cancel', now(), now())
+                """;
+        jdbc.sql(reservationSql).params(first, subscriber, EXISTING_CREATOR, EXISTING_TIER, EXISTING_PRICE).update();
+        assertThatThrownBy(() -> jdbc.sql(reservationSql)
+                .params(competing, subscriber, EXISTING_CREATOR, EXISTING_TIER, EXISTING_PRICE).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        jdbc.sql("update checkout_sessions set status = 'EXPIRED' where id = ?").param(first).update();
+        assertThat(jdbc.sql(reservationSql)
+                .params(competing, subscriber, EXISTING_CREATOR, EXISTING_TIER, EXISTING_PRICE).update()).isEqualTo(1);
     }
 
     @Test

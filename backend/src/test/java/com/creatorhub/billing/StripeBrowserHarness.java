@@ -1,18 +1,22 @@
 package com.creatorhub.billing;
 
 import com.creatorhub.CreatorHubApplication;
+import com.creatorhub.billing.checkout.StripeCheckoutGateway;
 import com.creatorhub.billing.connect.StripeConnectGateway;
+import com.creatorhub.billing.payment.BrowserPaymentEvidence;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * listener changes the fake provider response while the real application handles all requests.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(BrowserPaymentEvidence.class)
 public class StripeBrowserHarness {
     public static void main(String[] args) {
         String database = System.getenv("SPRING_DATASOURCE_URL");
@@ -40,6 +45,54 @@ public class StripeBrowserHarness {
             throw new IllegalStateException("Set a generated control token for the isolated Stripe browser harness.");
         }
         return new BrowserGateway(controlToken);
+    }
+
+    @Bean
+    @Primary
+    StripeCheckoutGateway browserCheckoutGateway() {
+        return new BrowserCheckoutGateway();
+    }
+
+    private static final class BrowserCheckoutGateway implements StripeCheckoutGateway {
+        private final ConcurrentHashMap<String, Long> prices = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
+
+        @Override public String product(UUID operation, UUID tierId, String name, String existingId) {
+            return existingId == null ? key("prod_", operation) : existingId;
+        }
+
+        @Override public void renameProduct(String productId, String name) {}
+
+        @Override public String price(UUID operation, UUID priceId, String productId, long amountMinor,
+                                      String currency, String interval, String existingId) {
+            String id = existingId == null ? key("price_", operation) : existingId;
+            prices.putIfAbsent(id, amountMinor);
+            return id;
+        }
+
+        @Override public String customer(UUID operation, UUID subscriberId) { return key("cus_", operation); }
+
+        @Override public Session createSession(SessionRequest request) {
+            String id = key("cs_test_", request.checkoutId());
+            return sessions.computeIfAbsent(id, ignored -> new Session(id, false, "subscription", "open", "unpaid",
+                    request.customer(), request.checkoutId().toString(), request.checkoutId().toString(),
+                    prices.get(request.price()), "pln", request.expiresAt(),
+                    "https://checkout.stripe.com/c/pay/" + id, request.price(), 1L));
+        }
+
+        @Override public Session session(String sessionId) { return sessions.get(sessionId); }
+
+        @Override public Optional<Session> findSession(UUID checkoutId, String customerId, Instant startedAt) {
+            return Optional.ofNullable(session(key("cs_test_", checkoutId)));
+        }
+
+        @Override public void expire(String sessionId, UUID checkoutId) {
+            sessions.computeIfPresent(sessionId, (id, session) -> new Session(id, false, "subscription", "expired",
+                    "unpaid", session.customer(), session.clientReferenceId(), session.checkoutMetadataId(),
+                    session.amountTotal(), session.currency(), session.expiresAt(), null, session.priceId(), 1L));
+        }
+
+        private static String key(String prefix, UUID id) { return prefix + id.toString().replace("-", ""); }
     }
 
     static final class BrowserGateway implements StripeConnectGateway, AutoCloseable {

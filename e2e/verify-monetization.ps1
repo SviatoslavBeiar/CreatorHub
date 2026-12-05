@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$EnvironmentFile,
-    [Parameter(Mandatory)][ValidatePattern('^creatorhub-e2e-[a-z0-9][a-z0-9-]*$')][string]$Project
+    [Parameter(Mandatory)][ValidatePattern('^creatorhub-e2e-[a-z0-9][a-z0-9-]*$')][string]$Project,
+    [switch]$Checkout
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,6 +112,8 @@ try {
     $env:STRIPE_CONNECT_REFRESH_INTERVAL = '1ms'
     $env:STRIPE_SECRET_KEY = 'sk_test_' + [guid]::NewGuid().ToString('N')
     $env:STRIPE_CONNECT_WEBHOOK_SECRET = 'whsec_' + [guid]::NewGuid().ToString('N')
+    $env:STRIPE_CHECKOUT_ENABLED = if ($Checkout) { 'true' } else { 'false' }
+    if ($Checkout) { $env:STRIPE_PLATFORM_WEBHOOK_SECRET = 'whsec_' + [guid]::NewGuid().ToString('N') }
     $env:CREATORHUB_E2E_STRIPE_CONTROL_TOKEN = [guid]::NewGuid().ToString('N')
     $env:CREATORHUB_E2E_BOOTSTRAP_PROJECT = $Project
     $env:CREATORHUB_E2E_ENV_FILE = $environmentPath
@@ -134,7 +137,8 @@ try {
         -RedirectStandardError 'backend/target/stripe-browser-frontend-error.log'
     Await-Health 'http://127.0.0.1:3300/api/health'
 
-    npm.cmd --prefix e2e test
+    if ($Checkout) { npm.cmd --prefix e2e test -- checkout.spec.cjs }
+    else { npm.cmd --prefix e2e test }
     if ($LASTEXITCODE -ne 0) { throw 'The isolated browser suite failed.' }
 } finally {
     foreach ($process in @($frontend, $backend)) {

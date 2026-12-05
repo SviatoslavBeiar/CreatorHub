@@ -8,6 +8,7 @@ export function ConfirmationDialog({
   title,
   description,
   confirmLabel,
+  confirmDisabled = false,
   action,
   dismiss,
   children,
@@ -16,12 +17,14 @@ export function ConfirmationDialog({
   title: string;
   description: string;
   confirmLabel: string;
+  confirmDisabled?: boolean;
   action: () => Promise<void>;
   dismiss: () => void;
   children?: ReactNode;
   formatFailure?: (error: unknown) => string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const descriptionId = useId();
@@ -32,6 +35,8 @@ export function ConfirmationDialog({
   }, []);
 
   async function confirm() {
+    if (submitting.current || confirmDisabled) return;
+    submitting.current = true;
     setBusy(true);
     setError('');
     try {
@@ -40,6 +45,7 @@ export function ConfirmationDialog({
     } catch (failure) {
       setError(formatFailure(failure));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -73,7 +79,11 @@ export function ConfirmationDialog({
           <Button className="button-outline" disabled={busy} onClick={dismiss}>
             Cancel
           </Button>
-          <Button type="submit" className="button-primary" disabled={busy}>
+          <Button
+            type="submit"
+            className="button-primary"
+            disabled={busy || confirmDisabled}
+          >
             {busy ? 'Please wait…' : confirmLabel}
           </Button>
         </div>
