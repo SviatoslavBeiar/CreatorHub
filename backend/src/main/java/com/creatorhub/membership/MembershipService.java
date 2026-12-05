@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.creatorhub.billing.connect.CheckoutDestination;
 import com.creatorhub.creator.CreatorProfileAccess;
 import com.creatorhub.membership.MembershipInputs.Edit;
 import com.creatorhub.membership.MembershipInputs.Offer;
@@ -40,16 +41,18 @@ class MembershipService {
 
     private final CreatorProfileAccess access;
     private final MembershipStorage storage;
+    private final CheckoutDestination checkout;
     private final Clock clock;
     private final long maxAmount;
 
-    MembershipService(CreatorProfileAccess access, MembershipStorage storage, Clock clock,
+    MembershipService(CreatorProfileAccess access, MembershipStorage storage, CheckoutDestination checkout, Clock clock,
                       @Value("${creatorhub.membership.max-amount-minor}") long maxAmount) {
         if (maxAmount < 1 || maxAmount > MembershipModels.HARD_MAX_AMOUNT) {
             throw new IllegalArgumentException("creatorhub.membership.max-amount-minor must be between 1 and 1000000000.");
         }
         this.access = access;
         this.storage = storage;
+        this.checkout = checkout;
         this.clock = clock;
         this.maxAmount = maxAmount;
     }
@@ -222,8 +225,9 @@ class MembershipService {
         List<UUID> ids = tiers.stream().map(Tier::id).toList();
         Map<UUID, Offers> offers = storage.offers(ids);
         Map<UUID, List<String>> benefits = storage.benefits(ids);
+        boolean checkoutReady = !tiers.isEmpty() && checkout.ready(creator);
         return new PublicTiers(tiers.stream().filter(tier -> offers.getOrDefault(tier.id(), NO_OFFERS).available())
-                .map(tier -> PublicTier.from(tier, benefits.getOrDefault(tier.id(), List.of()), offers.get(tier.id())))
+                .map(tier -> PublicTier.from(tier, benefits.getOrDefault(tier.id(), List.of()), offers.get(tier.id()), checkoutReady))
                 .toList());
     }
 

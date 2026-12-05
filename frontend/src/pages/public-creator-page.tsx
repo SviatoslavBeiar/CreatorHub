@@ -81,6 +81,8 @@ export function PublicCreatorPage() {
                     <PublicMembershipSection
                       key={profile.slug}
                       slug={profile.slug}
+                      creatorName={profile.displayName}
+                      owner={owner || ownPageUnknown}
                     />
                     <RecentCreatorPosts slug={profile.slug} />
                   </>

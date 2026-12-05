@@ -69,14 +69,40 @@ function MonetizationWorkspace({ returning = false }: { returning?: boolean }) {
           <MonetizationPanel summary={summary} controls={controls} />
         )}
       </ProfileQueryData>
-      <section className="surface" aria-label="Membership checkout">
-        <h2>Membership checkout</h2>
-        <p>Membership checkout is unavailable.</p>
-        <p className="muted">
-          Sandbox setup does not collect real payments. Membership purchases
-          will be available in a later release.
-        </p>
-      </section>
+      {summary && (
+        <section className="surface" aria-label="Membership checkout">
+          <h2>Membership checkout</h2>
+          {summary.checkoutAvailable ? (
+            <p>Ready to accept Sandbox membership purchases.</p>
+          ) : (
+            <>
+              <p>Membership checkout is unavailable.</p>
+              <p className="muted">
+                {!summary.checkoutEnabled
+                  ? 'Sandbox checkout is disabled in this environment.'
+                  : !summary.enabled
+                    ? 'Stripe Connect is unavailable in this environment.'
+                    : summary.status === 'NOT_CONNECTED' ||
+                        summary.status === 'CREATING'
+                      ? 'Connect a Stripe account to get started.'
+                      : summary.status === 'ONBOARDING_REQUIRED'
+                        ? 'Complete Stripe onboarding to accept purchases.'
+                        : summary.status === 'VERIFICATION_PENDING'
+                          ? 'Stripe is reviewing your onboarding details.'
+                          : summary.status === 'RESTRICTED' ||
+                              summary.status === 'DISCONNECTED'
+                            ? 'Stripe currently restricts membership purchases.'
+                            : !summary.fresh
+                              ? 'Refresh the Stripe status to check payment readiness.'
+                              : 'Stripe is still confirming checkout eligibility.'}
+              </p>
+            </>
+          )}
+          <p className="muted">
+            Stripe Sandbox purchases use test payment data.
+          </p>
+        </section>
+      )}
     </>
   );
 }

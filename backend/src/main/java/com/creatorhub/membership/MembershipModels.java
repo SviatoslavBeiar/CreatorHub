@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.creatorhub.billing.checkout.StripeCheckoutSettings;
 import com.creatorhub.shared.exception.ApiProblem;
 import org.springframework.http.HttpStatus;
 
@@ -42,8 +43,9 @@ final class MembershipModels {
 
     record Price(UUID id, Interval billingInterval, long amountMinor, Currency currency,
                  int versionNumber, Instant createdAt, Instant retiredAt) {
-        PublicPrice publicOffer() {
-            return new PublicPrice(amountMinor, currency, billingInterval);
+        PublicPrice publicOffer(boolean checkoutReady) {
+            return new PublicPrice(id, amountMinor, currency, billingInterval,
+                    checkoutReady && StripeCheckoutSettings.supports(currency.name(), amountMinor));
         }
     }
 
@@ -92,14 +94,15 @@ final class MembershipModels {
         }
     }
 
-    record PublicPrice(long amountMinor, Currency currency, Interval billingInterval) {}
+    record PublicPrice(UUID tierPriceId, long amountMinor, Currency currency, Interval billingInterval,
+                       boolean checkoutAvailable) {}
 
     record PublicTier(UUID id, String name, String description, int sortOrder, List<String> benefits,
                       PublicPrice monthlyPrice, PublicPrice yearlyPrice, Integer annualSavingsPercent) {
-        static PublicTier from(Tier tier, List<String> benefits, Offers offers) {
+        static PublicTier from(Tier tier, List<String> benefits, Offers offers, boolean checkoutReady) {
             return new PublicTier(tier.id(), tier.name(), tier.description(), tier.sortOrder(), benefits,
-                    offers.monthly() == null ? null : offers.monthly().publicOffer(),
-                    offers.yearly() == null ? null : offers.yearly().publicOffer(), offers.annualSavings());
+                    offers.monthly() == null ? null : offers.monthly().publicOffer(checkoutReady),
+                    offers.yearly() == null ? null : offers.yearly().publicOffer(checkoutReady), offers.annualSavings());
         }
     }
 

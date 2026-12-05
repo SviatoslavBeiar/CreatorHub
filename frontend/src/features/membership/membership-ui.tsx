@@ -1,8 +1,14 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/button';
 import { ConfirmationDialog } from '@/components/confirmation-dialog';
 import { FeedbackMessage } from '@/components/feedback-message';
+import {
+  PurchaseConfirmation,
+  PurchaseOffer,
+  type SelectedOffer,
+} from '@/features/billing/purchase-offer';
+import { usePurchaseHistory } from '@/features/billing/billing-queries';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
 import {
@@ -33,9 +39,14 @@ export function TierStatusBadge({ status }: { status: Tier['status'] }) {
 export function MembershipCard({
   tier,
   interval,
+  purchase,
 }: {
   tier: PublicTier;
   interval: BillingInterval;
+  purchase?: (
+    tier: PublicTier,
+    price: NonNullable<PublicTier['monthlyPrice']>,
+  ) => ReactNode;
 }) {
   const price = interval === 'MONTHLY' ? tier.monthlyPrice : tier.yearlyPrice;
   const label = interval === 'MONTHLY' ? 'Monthly' : 'Annual';
@@ -71,11 +82,18 @@ export function MembershipCard({
           ))}
         </ul>
       )}
+      {price && purchase?.(tier, price)}
     </article>
   );
 }
 
-export function MembershipCards({ tiers }: { tiers: PublicTier[] }) {
+export function MembershipCards({
+  tiers,
+  purchase,
+}: {
+  tiers: PublicTier[];
+  purchase?: Parameters<typeof MembershipCard>[0]['purchase'];
+}) {
   const [selected, setSelected] = useState<BillingInterval>('MONTHLY');
   const hasMonthly = tiers.some((tier) => tier.monthlyPrice !== null);
   const hasAnnual = tiers.some((tier) => tier.yearlyPrice !== null);
@@ -103,16 +121,44 @@ export function MembershipCards({ tiers }: { tiers: PublicTier[] }) {
       )}
       <div className="membership-cards">
         {tiers.map((tier) => (
-          <MembershipCard key={tier.id} tier={tier} interval={interval} />
+          <MembershipCard
+            key={tier.id}
+            tier={tier}
+            interval={interval}
+            purchase={purchase}
+          />
         ))}
       </div>
     </>
   );
 }
 
-export function PublicMembershipSection({ slug }: { slug: string }) {
+export function PublicMembershipSection({
+  slug,
+  creatorName,
+  owner,
+}: {
+  slug: string;
+  creatorName: string;
+  owner: boolean;
+}) {
   const query = usePublicMemberships(slug);
   const title = useId();
+  const [offer, setOffer] = useState<SelectedOffer>();
+  const eligible = Boolean(
+    query.data?.some(
+      (tier) =>
+        tier.monthlyPrice?.checkoutAvailable ||
+        tier.yearlyPrice?.checkoutAvailable,
+    ),
+  );
+  const history = usePurchaseHistory('memberships', 0, eligible && !owner);
+  const purchased = Boolean(
+    history.data?.items.some(
+      (entry) =>
+        entry.creatorSlug === slug && entry.status === 'PAYMENT_CONFIRMED',
+    ),
+  );
   if (
     query.error instanceof ApiError &&
     [401, 403, 404].includes(query.error.status)
@@ -126,7 +172,7 @@ export function PublicMembershipSection({ slug }: { slug: string }) {
     >
       <div className="page-heading">
         <h2 id={title}>Memberships</h2>
-        <p>Membership purchases are not available yet.</p>
+        {!eligible && <p>Membership purchases are not available yet.</p>}
       </div>
       <ProfileQueryData
         query={query}
@@ -135,12 +181,31 @@ export function PublicMembershipSection({ slug }: { slug: string }) {
       >
         {(tiers) =>
           tiers.length > 0 ? (
-            <MembershipCards tiers={tiers} />
+            <MembershipCards
+              tiers={tiers}
+              purchase={(tier, price) => (
+                <PurchaseOffer
+                  price={price}
+                  select={(selected) => setOffer({ tier, price: selected })}
+                  creatorSlug={slug}
+                  owner={owner}
+                  purchased={purchased}
+                />
+              )}
+            />
           ) : (
             <p className="muted">No published memberships yet.</p>
           )
         }
       </ProfileQueryData>
+      {offer && (
+        <PurchaseConfirmation
+          offer={offer}
+          creatorName={creatorName}
+          creatorSlug={slug}
+          dismiss={() => setOffer(undefined)}
+        />
+      )}
     </section>
   );
 }

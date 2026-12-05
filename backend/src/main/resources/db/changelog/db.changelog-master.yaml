@@ -35,3 +35,9 @@ databaseChangeLog:
   - include:
       file: billing/012-stripe-connect.sql
       relativeToChangelogFile: true
+  - include:
+      file: billing/013-stripe-checkout.sql
+      relativeToChangelogFile: true
+  - include:
+      file: billing/014-stripe-initial-payment.sql
+      relativeToChangelogFile: true

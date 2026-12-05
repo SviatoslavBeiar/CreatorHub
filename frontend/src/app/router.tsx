@@ -102,6 +102,33 @@ export const routes: RouteObject[] = [
           { path: 'settings/security', element: <SecurityPage /> },
           { path: 'settings/sessions', element: <SessionsPage /> },
           {
+            path: 'settings/payments',
+            lazy: async () => ({
+              Component: (await import('@/pages/billing-pages')).PaymentsPage,
+            }),
+          },
+          {
+            path: 'settings/memberships',
+            lazy: async () => ({
+              Component: (await import('@/pages/billing-pages'))
+                .PurchasedMembershipsPage,
+            }),
+          },
+          {
+            path: 'checkout/success',
+            lazy: async () => ({
+              Component: (await import('@/pages/billing-pages'))
+                .CheckoutSuccessPage,
+            }),
+          },
+          {
+            path: 'checkout/cancel',
+            lazy: async () => ({
+              Component: (await import('@/pages/billing-pages'))
+                .CheckoutCancelPage,
+            }),
+          },
+          {
             path: 'studio',
             element: <CreatorStudioRoutes />,
             children: [

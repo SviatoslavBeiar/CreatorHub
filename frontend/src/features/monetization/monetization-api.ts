@@ -36,6 +36,7 @@ export type Monetization = {
   fresh: boolean;
   actions: Record<'connect' | 'onboarding' | 'refresh' | 'dashboard', boolean>;
   checkoutAvailable: boolean;
+  checkoutEnabled?: boolean;
 };
 
 function connectionStatus(value: unknown): value is ConnectionStatus {
@@ -64,7 +65,9 @@ function summary(value: unknown): Monetization {
     typeof value.payoutReady !== 'boolean' ||
     (value.lastSyncedAt != null && !isInstant(value.lastSyncedAt)) ||
     typeof value.fresh !== 'boolean' ||
-    typeof value.checkoutAvailable !== 'boolean'
+    typeof value.checkoutAvailable !== 'boolean' ||
+    (value.checkoutEnabled !== undefined &&
+      typeof value.checkoutEnabled !== 'boolean')
   ) {
     throw new Error('Unexpected monetization response.');
   }
@@ -105,6 +108,7 @@ function summary(value: unknown): Monetization {
       dashboard: actions.dashboard,
     },
     checkoutAvailable: value.checkoutAvailable,
+    checkoutEnabled: value.checkoutEnabled === true,
   };
 }
 

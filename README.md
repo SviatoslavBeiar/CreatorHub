@@ -76,7 +76,9 @@ Uploads use the same-origin Nginx or Vite proxy. Nginx permits up to 251 MiB for
 
 ## Verify Stripe Connect
 
-Open [Studio Monetization](http://127.0.0.1:3000/studio/monetization) as an eligible creator. With the default configuration it reports Stripe unavailable. To connect a real Sandbox account, configure the ignored runtime environment file, authenticate Stripe CLI to the intended Sandbox and start forwarding Connect events. Use Stripe-hosted onboarding and review payment and payout readiness independently after returning to CreatorHub. Checkout stays unavailable. [Sandbox setup, listener and smoke test](docs/payments.md#sandbox-setup-and-smoke-test)
+Open [Studio Monetization](http://127.0.0.1:3000/studio/monetization) as an eligible creator. With the default configuration it reports Stripe unavailable. To connect a Sandbox account, configure the ignored runtime environment file, authenticate Stripe CLI to the intended Sandbox, and forward Connect events. Use Stripe-hosted onboarding and review the payment and payout indicators independently after returning to CreatorHub. [Connect setup and smoke test](docs/payments.md#sandbox-setup-and-smoke-test)
+
+Sandbox checkout is a separate opt-in. It supports eligible Poland Sandbox creators with published monthly or yearly PLN offers. Start the matched platform webhook listener and set the trusted frontend URL before testing. The same standalone Java and Vite workflow can use Sandbox Checkout by setting the backend properties in the ignored environment and forwarding webhooks to port `8081`. [Sandbox Checkout setup and recovery](docs/payments.md#sandbox-checkout-and-initial-payment)
 
 For standalone development, set the Stripe variables in the backend IntelliJ IDEA run configuration and keep them out of checked-in project settings. Use `CREATORHUB_AUTH_FRONTEND_URL=http://127.0.0.1:5173`, backend port `8081` and the existing Vite `API_PROXY_TARGET=http://127.0.0.1:8081` in WebStorm. Forward the listener to port `8081` for the standalone backend. Both Studio callback URLs derive from the configured frontend origin unless explicitly set to the same exact routes.
 
@@ -84,6 +86,12 @@ For the deterministic browser suite on Windows, set `JAVA_HOME` to Java 25 and u
 
 ```powershell
 powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-stripe
+```
+
+Run the checkout browser scenario against the real application and isolated PostgreSQL with the deterministic Stripe adapter.
+
+```powershell
+powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-checkout -Checkout
 ```
 
 ## Initialize the first administrator

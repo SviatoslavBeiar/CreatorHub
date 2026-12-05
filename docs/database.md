@@ -192,7 +192,21 @@ erDiagram
 - `creator_stripe_accounts` retains a single mapping per creator, environment and platform, including reserved and disconnected rows. The creator foreign key restricts deletion. Unique indexes enforce ownership and provider-ID identity within the platform and Sandbox scope. The row UUID is the stable creation operation identifier. Country and provider ID checks constrain identity. Capability flags, requirement counts and synchronization timestamps capture only the information needed for readiness. Versioned writes prevent older synchronization attempts from replacing newer outcomes.
 - `stripe_webhook_events` has a unique provider-event key in the same scope. The inbox records the event identity and type, account, attempts, timestamps and a normalized failure code. The identity index supports idempotent delivery and the locked processing lookup. The event has no account foreign key because signed events for unknown accounts can be recorded as ignored. No raw event or onboarding data is stored. [Recovery](payments.md)
 
-## Billing and settlement records (planned)
+## Initial Checkout records (Phase 10)
+
+Changesets `013-stripe-checkout` and `014-stripe-initial-payment` add the platform catalog, customer mapping, purchase reservation, signed platform inbox and initial payment records. Applied Connect changesets remain intact.
+
+| Table | Boundary |
+| --- | --- |
+| `stripe_products` | One durable product operation per local tier and Sandbox platform. |
+| `stripe_prices` | One operation per immutable local price version, constrained to its product mapping, platform and tier. |
+| `stripe_customers` | One platform customer operation per local user. |
+| `checkout_sessions` | Expected price, currency, amount, fee and destination snapshot. The partial unique index reserves at most one nonterminal or payment-confirmed purchase per subscriber, creator and platform. |
+| `stripe_subscriptions` | Provider subscription identity and initial payment state tied to one checkout. |
+| `stripe_initial_payments` | Verified initial invoice, invoice payment, PaymentIntent and charge, with independent unique provider identities. Optional fee and transfer identifiers capture observed provider data. |
+| `stripe_platform_webhook_events` | Durable, scoped platform inbox storing normalized event metadata and processing state. |
+
+## Future billing and settlements
 
 ```mermaid
 erDiagram

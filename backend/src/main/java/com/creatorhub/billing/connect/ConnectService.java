@@ -25,18 +25,20 @@ class ConnectService {
     private final ConnectReconciliation reconciliation;
     private final CreatorProfileAccess creatorAccess;
     private final StripeConnectSettings settings;
+    private final CheckoutDestination checkout;
     private final Clock clock;
     private final TransactionTemplate transaction;
     private final LinkRateLimit links = new LinkRateLimit();
 
     ConnectService(ConnectStorage storage, StripeConnectGateway gateway, ConnectReconciliation reconciliation,
-                   CreatorProfileAccess creatorAccess, StripeConnectSettings settings, Clock clock,
+                   CreatorProfileAccess creatorAccess, StripeConnectSettings settings, CheckoutDestination checkout, Clock clock,
                    PlatformTransactionManager transactions) {
         this.storage = storage;
         this.gateway = gateway;
         this.reconciliation = reconciliation;
         this.creatorAccess = creatorAccess;
         this.settings = settings;
+        this.checkout = checkout;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactions);
     }
@@ -103,7 +105,7 @@ class ConnectService {
 
     private Summary summarize(ConnectedAccount account) {
         if (account == null) {
-            return ConnectModels.initial(settings);
+            return ConnectModels.initial(settings, checkout.enabled());
         }
         boolean platformAvailable = true;
         if (account.connected()) {
@@ -113,7 +115,7 @@ class ConnectService {
                 platformAvailable = false;
             }
         }
-        return account.summary(settings, clock.instant(), platformAvailable);
+        return account.summary(settings, clock.instant(), platformAvailable, checkout.enabled());
     }
 
     private ConnectedAccount reserveExisting(ConnectedAccount account, String country, Instant now) {

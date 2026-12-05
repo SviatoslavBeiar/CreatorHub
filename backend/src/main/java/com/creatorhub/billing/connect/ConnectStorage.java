@@ -34,6 +34,12 @@ class ConnectStorage {
                 .query(ConnectStorage::fromRow).optional();
     }
 
+    Optional<ConnectedAccount> findCheckoutDestination(UUID creator) {
+        return jdbc.sql(SCOPED + " and creator_id = :creator")
+                .param("platform", settings.platformAccountId()).param("creator", creator)
+                .query(ConnectStorage::fromRow).optional();
+    }
+
     Optional<ConnectedAccount> findProvider(String providerId) {
         return jdbc.sql(SCOPED + " and stripe_account_id = :provider for update")
                 .param("platform", settings.platformAccountId()).param("provider", providerId)
