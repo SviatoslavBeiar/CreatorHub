@@ -110,8 +110,22 @@ export const routes: RouteObject[] = [
           {
             path: 'settings/memberships',
             lazy: async () => ({
-              Component: (await import('@/pages/billing-pages'))
+              Component: (await import('@/pages/subscription-pages'))
                 .PurchasedMembershipsPage,
+            }),
+          },
+          {
+            path: 'settings/memberships/return',
+            lazy: async () => ({
+              Component: (await import('@/pages/subscription-pages'))
+                .BillingPortalReturnPage,
+            }),
+          },
+          {
+            path: 'settings/memberships/:membershipId',
+            lazy: async () => ({
+              Component: (await import('@/pages/subscription-pages'))
+                .MembershipDetailsPage,
             }),
           },
           {

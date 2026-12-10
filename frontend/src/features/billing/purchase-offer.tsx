@@ -15,6 +15,8 @@ import { ApiError } from '@/shared/api/problem-details';
 import { beginCheckout, isCheckoutId, redirectToCheckout } from './billing-api';
 import { checkoutError } from './billing-errors';
 import { useCheckoutAction } from './billing-queries';
+import type { Membership } from './subscription-api';
+import { membershipLabel, membershipNeedsPayment } from './billing-display';
 
 export type SelectedOffer = {
   tier: PublicTier;
@@ -25,18 +27,34 @@ export function PurchaseOffer({
   price,
   select,
   creatorSlug,
-  purchased,
+  membership,
+  membershipLoading,
+  membershipUnavailable,
   owner,
 }: {
   price: PublicPrice;
   select: (price: SelectedOffer['price']) => void;
   creatorSlug: string;
-  purchased: boolean;
+  membership?: Membership;
+  membershipLoading: boolean;
+  membershipUnavailable: boolean;
   owner: boolean;
 }) {
   const { state } = useAuth();
-  if (purchased)
-    return <Link to="/settings/memberships">View your membership</Link>;
+  if (membership) {
+    return (
+      <div>
+        <p className="muted">
+          {membershipNeedsPayment(membership)
+            ? 'Payment recovery required'
+            : membershipLabel(membership)}
+        </p>
+        <Link to={`/settings/memberships/${membership.id}`}>
+          Manage membership
+        </Link>
+      </div>
+    );
+  }
   if (owner || !price.checkoutAvailable || !isCheckoutId(price.tierPriceId)) {
     return <p className="muted">Checkout unavailable.</p>;
   }
@@ -51,11 +69,20 @@ export function PurchaseOffer({
       </Link>
     );
   }
+  if (state.status === 'authenticated' && membershipUnavailable) {
+    return <Link to="/settings/memberships">Check your memberships</Link>;
+  }
+  if (state.status !== 'authenticated' || membershipLoading) {
+    return (
+      <p className="muted" role="status">
+        Checking membership status…
+      </p>
+    );
+  }
   const tierPriceId = price.tierPriceId;
   return (
     <Button
       className="button-primary"
-      disabled={state.status !== 'authenticated'}
       onClick={() => select({ ...price, tierPriceId })}
     >
       Join membership

@@ -45,6 +45,7 @@ class CheckoutStorage {
     Optional<Attempt> active(UUID user, UUID creator) {
         return scoped("select * from checkout_sessions where " + SCOPE + """
                 and subscriber_user_id = :user and creator_id = :creator and status not in ('EXPIRED','FAILED')
+                and purchase_released_at is null
                 for update
                 """).param("user", user).param("creator", creator).query(CheckoutStorage::attempt).optional();
     }

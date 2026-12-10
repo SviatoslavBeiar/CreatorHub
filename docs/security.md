@@ -1,5 +1,7 @@
 # Authentication and authorization security
 
+Stripe subscription mutations and billing history remain owner-scoped. The Sandbox portal uses an explicit configuration, a trusted frontend callback and a temporary HTTPS link to the exact Stripe Billing host. Customer credentials, complete provider payloads and portal links stay out of logs. Scheduled reconciliation and Stripe webhooks do not grant paid-content access.
+
 ## Accounts and authority
 
 Registration assigns only `USER` and creates a pending account and profile. Verification atomically consumes a single-use token and activates only pending accounts. Login uses Spring Security's AuthenticationManager and returns the same credential error for missing accounts, incorrect passwords, and inactive status. Registration and recovery accept eligible email requests generically. Username conflicts return `409 username_unavailable` because usernames are public identifiers.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.10.0
+  version: 0.11.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -2510,7 +2510,7 @@ paths:
   /api/v1/users/me/payments:
     get:
       operationId: getOwnStripePayments
-      summary: List the current subscriber’s confirmed initial payments
+      summary: List the current subscriber’s confirmed initial and renewal payments
       security: [{bearerAuth: []}]
       parameters:
         - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
@@ -2527,23 +2527,106 @@ paths:
       parameters:
         - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
         - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: creatorSlug, in: query, schema: {type: string}}
+        - {name: blockingOnly, in: query, schema: {type: boolean, default: false}}
       responses:
-        '200': { $ref: '#/components/responses/CheckoutHistory' }
+        '200': { $ref: '#/components/responses/SubscriptionHistory' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/users/me/memberships/{membershipId}:
+    parameters: [{ $ref: '#/components/parameters/MembershipId' }]
+    get:
+      operationId: getOwnStripeMembership
+      security: [{bearerAuth: []}]
+      responses:
+        '200': { $ref: '#/components/responses/SubscriptionDetails' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/memberships/{membershipId}/cancel:
+    parameters: [{ $ref: '#/components/parameters/MembershipId' }]
+    post:
+      operationId: scheduleStripeMembershipCancellation
+      summary: Schedule cancellation at the end of the current billing period
+      description: An ambiguous provider outcome leaves a durable mutation for reconciliation. On `billing_membership_pending`, reread the membership and respect `Retry-After` before another action.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses: &stripeMembershipMutation
+        '200': { $ref: '#/components/responses/SubscriptionDetails' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/users/me/memberships/{membershipId}/resume:
+    parameters: [{ $ref: '#/components/parameters/MembershipId' }]
+    post:
+      operationId: removeStripeMembershipCancellation
+      summary: Remove scheduled cancellation on the existing subscription
+      description: An ambiguous provider outcome leaves a durable mutation for reconciliation. On `billing_membership_pending`, reread the membership and respect `Retry-After` before another action.
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses: *stripeMembershipMutation
+  /api/v1/users/me/memberships/{membershipId}/refresh:
+    parameters: [{ $ref: '#/components/parameters/MembershipId' }]
+    post:
+      operationId: refreshStripeMembership
+      summary: Reconcile the current subscription with Stripe
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses: *stripeMembershipMutation
+  /api/v1/users/me/memberships/{membershipId}/invoices:
+    parameters: [{ $ref: '#/components/parameters/MembershipId' }]
+    get:
+      operationId: listStripeMembershipInvoices
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: The subscriber's verified invoice history.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BillingPagination'
+                  - type: object
+                    properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/SubscriptionInvoice'}}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/billing/portal-session:
+    post:
+      operationId: createOwnStripeBillingPortalSession
+      summary: Open a temporary Stripe Portal session for the authenticated subscriber
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '200':
+          description: Trusted temporary Stripe Billing Portal URL. Do not cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: {type: string, format: uri}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '503': { $ref: '#/components/responses/StripeUnavailable' }
   /api/v1/users/me/payments/{paymentId}:
     get:
       operationId: getOwnStripePayment
-      summary: Read one of the subscriber’s confirmed initial payments
+      summary: Read one of the subscriber’s confirmed initial or renewal payments
       security: [{bearerAuth: []}]
       parameters:
         - {name: paymentId, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
         '200':
-          description: A single owner-scoped initial payment.
+          description: A single owner-scoped initial or renewal payment.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CheckoutHistoryEntry' }
+              schema: { $ref: '#/components/schemas/ConfirmedPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/webhooks/stripe/platform:
@@ -2564,6 +2647,11 @@ paths:
         '503': { $ref: '#/components/responses/StripeUnavailable' }
 components:
   parameters:
+    MembershipId:
+      name: membershipId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CheckoutId:
       name: checkoutId
       in: path
@@ -2671,20 +2759,35 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     refreshCookie: { type: apiKey, in: cookie, name: CH-REFRESH }
   responses:
+    SubscriptionDetails:
+      description: Current subscriber's membership and reconciliation status.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SubscriptionEntry' }
+    SubscriptionHistory:
+      description: Paginated membership history owned by the subscriber.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BillingPagination'
+              - type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/SubscriptionEntry'}}
     CheckoutStatus:
       description: Owner-scoped status. Only start and resume can return a hosted URL.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/CheckoutStatus' }
     CheckoutHistory:
-      description: Owner-scoped payment or membership history.
+      description: Owner-scoped confirmed payment history.
       content:
         application/json:
           schema:
             type: object
             required: [items, total, page, size]
             properties:
-              items: {type: array, items: {$ref: '#/components/schemas/CheckoutHistoryEntry'}}
+              items: {type: array, items: {$ref: '#/components/schemas/ConfirmedPayment'}}
               total: {type: integer, minimum: 0}
               page: {type: integer, minimum: 0}
               size: {type: integer, minimum: 1}
@@ -2706,7 +2809,7 @@ components:
             properties:
               url: { type: string, format: uri }
     StripeUnavailable:
-      description: The Sandbox integration is disabled or Stripe could not complete the request. Retry webhook delivery if enabled.
+      description: The Sandbox integration is disabled, a provider request failed temporarily, or a membership change is being reconciled with `billing_membership_pending`. If present, `Retry-After` is expressed in seconds.
       headers:
         Retry-After:
           schema: { type: integer, minimum: 1 }
@@ -2810,6 +2913,52 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    BillingPagination:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items: {type: array}
+        total: {type: integer, minimum: 0}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+    SubscriptionEntry:
+      allOf:
+        - $ref: '#/components/schemas/CheckoutHistoryEntry'
+        - type: object
+          required: [cancelAtPeriodEnd, canCancel, canResume, syncStatus]
+          properties:
+            creatorAvatarUrl: {type: [string, 'null']}
+            subscriptionStartedAt: {type: [string, 'null'], format: date-time}
+            billingPeriodStart: {type: [string, 'null'], format: date-time}
+            billingPeriodEnd: {type: [string, 'null'], format: date-time}
+            cancelAtPeriodEnd: {type: boolean}
+            cancelAt: {type: [string, 'null'], format: date-time}
+            endedAt: {type: [string, 'null'], format: date-time}
+            latestInvoiceStatus: {type: [string, 'null']}
+            latestInvoicePaymentState: {type: [string, 'null']}
+            lastSyncedAt: {type: [string, 'null'], format: date-time}
+            syncStatus: {type: string}
+            nextBillingAt: {type: [string, 'null'], format: date-time}
+            verifiedPaidThrough: {type: [string, 'null'], format: date-time}
+            canCancel: {type: boolean}
+            canResume: {type: boolean}
+    SubscriptionInvoice:
+      type: object
+      required: [id, status, paymentState, currency, amountDueMinor, amountPaidMinor, amountRemainingMinor]
+      properties:
+        id: {type: string, format: uuid}
+        status: {enum: [draft, open, paid, uncollectible, void, unknown]}
+        paymentState: {enum: [PENDING, FAILED, PAID, UNVERIFIED]}
+        billingReason: {type: [string, 'null']}
+        currency: {type: string}
+        amountDueMinor: {type: integer, minimum: 0}
+        amountPaidMinor: {type: integer, minimum: 0}
+        amountRemainingMinor: {type: integer, minimum: 0}
+        periodStart: {type: [string, 'null'], format: date-time}
+        periodEnd: {type: [string, 'null'], format: date-time}
+        createdAt: {type: [string, 'null'], format: date-time}
+        paidAt: {type: [string, 'null'], format: date-time}
+        nextPaymentAttempt: {type: [string, 'null'], format: date-time}
     CheckoutHistoryEntry:
       allOf:
         - $ref: '#/components/schemas/CheckoutStatus'
@@ -2818,6 +2967,13 @@ components:
           properties:
             checkoutId: {type: string, format: uuid}
             initialPaymentStatus: {enum: [PENDING, CONFIRMED, FAILED]}
+    ConfirmedPayment:
+      allOf:
+        - $ref: '#/components/schemas/CheckoutHistoryEntry'
+        - type: object
+          properties:
+            membershipId: {type: [string, 'null'], format: uuid}
+            billingReason: {type: [string, 'null']}
     CheckoutStatus:
       type: object
       required: [id, tierPriceId, status, creatorSlug, creatorName, tierName, amountMinor, currency, billingInterval, createdAt]

@@ -57,6 +57,12 @@ creatorhub:
     connect-refresh-url: ${STRIPE_CONNECT_REFRESH_URL:}
     freshness: ${STRIPE_CONNECT_FRESHNESS:15m}
     refresh-interval: ${STRIPE_CONNECT_REFRESH_INTERVAL:15s}
+    billing-portal-configuration: ${STRIPE_BILLING_PORTAL_CONFIGURATION:}
+    reconciliation:
+      enabled: ${STRIPE_RECONCILIATION_ENABLED:false}
+      interval: ${STRIPE_RECONCILIATION_INTERVAL:1m}
+      stale-after: ${STRIPE_RECONCILIATION_STALE_AFTER:15m}
+      batch-size: ${STRIPE_RECONCILIATION_BATCH_SIZE:3}
     checkout:
       enabled: ${STRIPE_CHECKOUT_ENABLED:false}
       platform-webhook-secret: ${STRIPE_PLATFORM_WEBHOOK_SECRET:}

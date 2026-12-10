@@ -7,7 +7,6 @@ import {
   readCheckout,
   readPurchaseHistory,
   type CheckoutStatus,
-  type HistoryKind,
 } from './billing-api';
 import { retryDelay } from './billing-errors';
 
@@ -56,20 +55,14 @@ export function useCheckout(id: string | undefined) {
   });
 }
 
-export function usePurchaseHistory(
-  kind: HistoryKind,
-  page: number,
-  enabled = true,
-) {
+export function usePurchaseHistory(page: number) {
   const { state, store } = useAuth();
   const userId = state.status === 'authenticated' ? state.user.id : undefined;
   return useQuery({
-    queryKey: [...billingHistoryKey(userId), kind, page],
-    enabled: Boolean(userId) && enabled,
+    queryKey: [...billingHistoryKey(userId), 'payments', page],
+    enabled: Boolean(userId),
     queryFn: ({ signal }) =>
-      store.authorized((token) =>
-        readPurchaseHistory(token, kind, page, signal),
-      ),
+      store.authorized((token) => readPurchaseHistory(token, page, signal)),
     retry: false,
     gcTime: 0,
   });

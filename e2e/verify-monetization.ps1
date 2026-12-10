@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$EnvironmentFile,
     [Parameter(Mandatory)][ValidatePattern('^creatorhub-e2e-[a-z0-9][a-z0-9-]*$')][string]$Project,
-    [switch]$Checkout
+    [switch]$Checkout,
+    [ValidatePattern('^[a-z-]+\.spec\.cjs$')][string[]]$TestFiles
 )
 
 $ErrorActionPreference = 'Stop'
@@ -137,7 +138,8 @@ try {
         -RedirectStandardError 'backend/target/stripe-browser-frontend-error.log'
     Await-Health 'http://127.0.0.1:3300/api/health'
 
-    if ($Checkout) { npm.cmd --prefix e2e test -- checkout.spec.cjs }
+    if ($TestFiles) { npm.cmd --prefix e2e test -- @TestFiles }
+    elseif ($Checkout) { npm.cmd --prefix e2e test -- checkout.spec.cjs }
     else { npm.cmd --prefix e2e test }
     if ($LASTEXITCODE -ne 0) { throw 'The isolated browser suite failed.' }
 } finally {

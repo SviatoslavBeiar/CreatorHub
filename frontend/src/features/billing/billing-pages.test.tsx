@@ -22,10 +22,15 @@ import {
   validateCheckoutLink,
   type Checkout,
 } from './billing-api';
+import { redirectToPortal, validatePortalLink } from './subscription-api';
 
 vi.mock(import('./billing-api'), async (load) => ({
   ...(await load()),
   redirectToCheckout: vi.fn(),
+}));
+vi.mock(import('./subscription-api'), async (load) => ({
+  ...(await load()),
+  redirectToPortal: vi.fn(),
 }));
 
 const id = '892aab9c-a3de-4aad-b382-eea870923aa7';
@@ -188,7 +193,7 @@ describe('Sandbox membership checkout', () => {
       (url) => {
         if (url.pathname === sessions) return pending;
         if (url.pathname === '/api/v1/users/me/memberships')
-          return Response.json({ items: [], total: 0, page: 0, size: 20 });
+          return Response.json({ items: [], total: 0, page: 0, size: 1 });
         return offered(open.amountMinor);
       },
       '/c/creator-fixture',
@@ -241,7 +246,7 @@ describe('Sandbox membership checkout', () => {
           return problem(409, 'billing_price_unavailable');
         }
         if (url.pathname === '/api/v1/users/me/memberships')
-          return Response.json({ items: [], total: 0, page: 0, size: 20 });
+          return Response.json({ items: [], total: 0, page: 0, size: 1 });
         return offered(stale ? 4900 : 3900);
       },
       '/c/creator-fixture',
@@ -402,5 +407,347 @@ describe('Sandbox membership checkout', () => {
     'http://checkout.stripe.com/c/pay/cs_test_fixture',
   ])('rejects unsafe hosted URLs %s', (url) => {
     expect(() => validateCheckoutLink(url)).toThrow();
+  });
+});
+
+describe('subscriber lifecycle', () => {
+  const membershipId = 'c0d04c6c-5576-4fc7-ae52-35fb22cf7521';
+  const oldMembershipId = '44efe8f0-7ee1-407a-97fc-ec51653cb3a1';
+  const memberships = '/api/v1/users/me/memberships';
+  const detail = `${memberships}/${membershipId}`;
+  const end = '2026-02-15T10:00:00Z';
+  const billing = {
+    ...confirmed,
+    id: membershipId,
+    checkoutId: confirmed.id,
+    initialPaymentStatus: 'CONFIRMED',
+    syncStatus: 'SYNCED',
+    billingPeriodStart: date,
+    billingPeriodEnd: end,
+    verifiedPaidThrough: end,
+    nextBillingAt: end,
+    canCancel: true,
+    canResume: false,
+  };
+  const cancellation = {
+    ...billing,
+    canCancel: false,
+    canResume: true,
+    cancelAtPeriodEnd: true,
+    cancelAt: end,
+    nextBillingAt: null,
+  };
+
+  it('groups current and historical subscriptions and displays original prices and provider dates', async () => {
+    boot(
+      () =>
+        Response.json({
+          items: [
+            billing,
+            {
+              ...billing,
+              id: oldMembershipId,
+              tierName: 'Historical tier',
+              billingInterval: 'YEARLY',
+              amountMinor: 17500,
+              subscriptionStatus: 'canceled',
+              canCancel: false,
+              endedAt: end,
+            },
+          ],
+          total: 2,
+          page: 0,
+          size: 20,
+        }),
+      '/settings/memberships',
+    );
+    await screen.findByRole('heading', { name: 'Current memberships' });
+    expect(
+      screen.getByRole('heading', { name: 'Past memberships' }),
+    ).not.toBeNull();
+    expect(screen.getByText(/39\.00.*Monthly/)).not.toBeNull();
+    expect(screen.getByText(/175\.00.*Yearly/)).not.toBeNull();
+    expect(document.querySelector(`time[datetime="${end}"]`)).not.toBeNull();
+    expect(
+      screen.getByText(/Premium content access will be available/),
+    ).not.toBeNull();
+  });
+
+  it('schedules cancellation once and resumes it on the same membership', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const mutation = vi.fn();
+    boot(async (url, init) => {
+      if (url.pathname === detail + '/cancel') {
+        mutation(init?.method);
+        await pending;
+        return Response.json(cancellation);
+      }
+      if (url.pathname === detail + '/resume') return Response.json(billing);
+      if (url.pathname.endsWith('/invoices'))
+        return Response.json({ items: [], total: 0, page: 0, size: 20 });
+      return Response.json(billing);
+    }, `/settings/memberships/${membershipId}`);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Cancel membership' }),
+    );
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'Stripe will confirm the effective date',
+    );
+    const confirm = screen.getByRole('button', {
+      name: 'Schedule cancellation',
+    });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await act(async () => release());
+    await screen.findByText('Cancellation effective');
+    expect(screen.getByText('Cancellation scheduled')).not.toBeNull();
+    expect(screen.queryByText('Next expected bill')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume membership' }));
+    screen.getByRole('dialog', { name: 'Resume membership?' });
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Resume membership' }).at(-1)!,
+    );
+    await screen.findByText('Scheduled cancellation removed.');
+    expect(screen.getByText('Active membership')).not.toBeNull();
+    expect(screen.getByText('Next expected bill')).not.toBeNull();
+  });
+
+  it.each([true, false])(
+    'rereads an uncertain resume once without replaying it (confirmed: %s)',
+    async (confirmed) => {
+      const resume = vi.fn();
+      boot((url) => {
+        if (url.pathname === detail + '/resume') {
+          resume();
+          return Response.json(
+            { code: 'billing_membership_pending' },
+            {
+              status: 503,
+              headers: {
+                'Retry-After': '60',
+                'Content-Type': 'application/problem+json',
+              },
+            },
+          );
+        }
+        if (url.pathname.endsWith('/invoices'))
+          return Response.json({ items: [], total: 0, page: 0, size: 20 });
+        return Response.json(
+          confirmed && resume.mock.calls.length ? billing : cancellation,
+        );
+      }, `/settings/memberships/${membershipId}`);
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Resume membership' }),
+      );
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Resume membership' }).at(-1)!,
+      );
+      await screen.findByText(
+        confirmed
+          ? 'Scheduled cancellation removed.'
+          : /Stripe is confirming this change/,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', {
+          name: 'Refresh status',
+        }).disabled,
+      ).toBe(true);
+      expect(resume).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('shows failed invoice and provider retry date and permits hosted payment recovery', async () => {
+    const portalUrl =
+      'https://billing.stripe.com/p/session?secret=test_fixture';
+    boot((url) => {
+      if (url.pathname.endsWith('/invoices'))
+        return Response.json({
+          items: [
+            {
+              id: oldMembershipId,
+              status: 'open',
+              paymentState: 'FAILED',
+              billingReason: 'subscription_cycle',
+              currency: 'PLN',
+              amountDueMinor: 3900,
+              amountPaidMinor: 0,
+              amountRemainingMinor: 3900,
+              periodStart: date,
+              periodEnd: end,
+              nextPaymentAttempt: end,
+            },
+          ],
+          total: 1,
+          page: 0,
+          size: 20,
+        });
+      if (url.pathname.endsWith('/portal-session'))
+        return Response.json({ url: portalUrl });
+      return Response.json({
+        ...billing,
+        subscriptionStatus: 'past_due',
+        latestInvoiceStatus: 'open',
+        latestInvoicePaymentState: 'FAILED',
+      });
+    }, `/settings/memberships/${membershipId}`);
+    await screen.findByText('Payment failed');
+    expect(screen.getByText('Next payment attempt')).not.toBeNull();
+    expect(screen.getByText('Outstanding balance')).not.toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Manage payment method' }),
+    );
+    await waitFor(() => expect(redirectToPortal).toHaveBeenCalledOnce());
+    expect(redirectToPortal).toHaveBeenCalledWith(new URL(portalUrl));
+  });
+
+  it('loads the authorized portal return without initiating a status mutation', async () => {
+    const { fetcher } = boot(
+      () => Response.json({ items: [], total: 0, page: 0, size: 20 }),
+      '/settings/memberships/return',
+    );
+    expect(
+      await screen.findByText('No purchased Sandbox memberships yet.'),
+    ).not.toBeNull();
+    expect(screen.getByText(/Returned from Stripe/)).not.toBeNull();
+    const requests = fetcher.mock.calls.filter(([url]) =>
+      url.includes(memberships),
+    );
+    expect(
+      requests.filter(([, options]) => !options?.signal?.aborted),
+    ).toHaveLength(1);
+    expect(
+      requests.every(([, options]) => (options?.method ?? 'GET') === 'GET'),
+    ).toBe(true);
+  });
+
+  it('restores a signed-out subscriber to the trusted portal return route', async () => {
+    const { router, store } = boot(
+      () => Response.json({ items: [], total: 0, page: 0, size: 20 }),
+      '/settings/memberships/return',
+      null,
+    );
+    await screen.findByRole('heading', { name: 'Sign in' });
+    await act(() =>
+      store.signIn({ email: viewer.email, password: 'a test passphrase' }),
+    );
+    await screen.findByRole('heading', { name: 'My memberships' });
+    expect(router.state.location.pathname).toBe('/settings/memberships/return');
+  });
+
+  it('respects Retry-After on status updates and keeps terminal subscriptions read-only', async () => {
+    const refresh = vi.fn();
+    boot((url) => {
+      if (url.pathname === detail + '/refresh') {
+        refresh();
+        return Response.json(
+          { code: 'subscription_rate_limited' },
+          {
+            status: 429,
+            headers: {
+              'Retry-After': '4',
+              'Content-Type': 'application/problem+json',
+            },
+          },
+        );
+      }
+      if (url.pathname.endsWith('/invoices'))
+        return Response.json({ items: [], total: 0, page: 0, size: 20 });
+      return Response.json({
+        ...billing,
+        subscriptionStatus: 'canceled',
+        canCancel: false,
+        endedAt: end,
+      });
+    }, `/settings/memberships/${membershipId}`);
+    const button = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Refresh status',
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Cancel membership' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Resume membership' }),
+    ).toBeNull();
+    fireEvent.click(button);
+    await screen.findByText(/Try again after the billing cooldown/);
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('chooses manage membership in place of checkout on the creator storefront', async () => {
+    boot(
+      (url) => {
+        if (url.pathname === memberships) {
+          expect(url.searchParams.get('creatorSlug')).toBe('creator-fixture');
+          expect(url.searchParams.get('blockingOnly')).toBe('true');
+          return Response.json({
+            items: [cancellation],
+            total: 1,
+            page: 0,
+            size: 1,
+          });
+        }
+        return offered(3900);
+      },
+      '/c/creator-fixture',
+      viewer,
+      true,
+    );
+    const manage = await screen.findByRole('link', {
+      name: 'Manage membership',
+    });
+    expect(manage.getAttribute('href')).toBe(
+      `/settings/memberships/${membershipId}`,
+    );
+    expect(screen.getByText('Cancellation scheduled')).not.toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Join membership' }),
+    ).toBeNull();
+  });
+
+  it('labels initial payments and renewals separately', async () => {
+    boot(
+      () =>
+        Response.json({
+          items: [
+            {
+              ...confirmed,
+              billingReason: 'subscription_create',
+              membershipId,
+            },
+            {
+              ...confirmed,
+              id: oldMembershipId,
+              billingReason: 'subscription_cycle',
+              membershipId,
+            },
+          ],
+          total: 2,
+          page: 0,
+          size: 20,
+        }),
+      '/settings/payments',
+    );
+    expect(await screen.findByText('Initial payment')).not.toBeNull();
+    expect(screen.getByText('Renewal')).not.toBeNull();
+    expect(
+      screen.getAllByRole('link', { name: 'View membership invoices' }),
+    ).toHaveLength(2);
+  });
+
+  it.each([
+    'https://billing.stripe.com.evil.example/p/session?secret=test_fixture',
+    'https://billing.stripe.com/p/session?secret=test_fixture&redirect=other',
+    'https://billing.stripe.com/p/session?secret=live_fixture',
+    'https://billing.stripe.com/p/elsewhere?secret=test_fixture',
+    'http://billing.stripe.com/p/session?secret=test_fixture',
+  ])('rejects unsafe Billing Portal URL %s', (url) => {
+    expect(() => validatePortalLink(url)).toThrow();
   });
 });

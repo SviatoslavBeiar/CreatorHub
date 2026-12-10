@@ -17,14 +17,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class BillingReconciliation {
     private final PaymentStore store;
     private final InitialPaymentStripe stripe;
+    private final RecurringBillingReconciliation recurring;
     private final StripeCheckoutSettings config;
     private final Clock clock;
     private final TransactionTemplate writes;
 
-    BillingReconciliation(PaymentStore store, InitialPaymentStripe stripe, StripeCheckoutSettings config,
+    BillingReconciliation(PaymentStore store, InitialPaymentStripe stripe, RecurringBillingReconciliation recurring, StripeCheckoutSettings config,
                           Clock clock, PlatformTransactionManager transactions) {
         this.store = store;
         this.stripe = stripe;
+        this.recurring = recurring;
         this.config = config;
         this.clock = clock;
         this.writes = new TransactionTemplate(transactions);
@@ -44,9 +46,6 @@ public class BillingReconciliation {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String processPlatformEvent(PaymentEvidence.Event event) {
         requireEnabled();
-        if (event.deferred()) {
-            return "DEFERRED";
-        }
         Optional<PaymentStore.Attempt> resolved = event.checkoutHint() != null ? store.find(event.checkoutHint()) : Optional.empty();
         if (resolved.isEmpty() && event.checkout()) {
             resolved = store.findSession(event.objectId());
@@ -62,12 +61,12 @@ public class BillingReconciliation {
             return "IGNORED";
         }
         PaymentStore.Attempt attempt = resolved.get();
-        String invoiceHint = "invoice.paid".equals(event.type()) ? event.objectId() : null;
-        if ("PAYMENT_CONFIRMED".equals(attempt.status())) {
+        String invoiceHint = event.initialInvoice() && "invoice.paid".equals(event.type()) ? event.objectId() : null;
+        if ("PAYMENT_CONFIRMED".equals(attempt.status()) || "FAILED".equals(attempt.status()) && !event.checkout()) {
             if (invoiceHint != null && !store.confirmedInvoice(attempt.id(), invoiceHint)) {
                 throw PaymentProblems.mismatch();
             }
-            return event.checkout() || event.initialInvoice() ? "PROCESSED" : "DEFERRED";
+            return event.checkout() ? "PROCESSED" : recurring.event(attempt, event);
         }
         Optional<PaymentEvidence> result = reconcile(attempt, event.checkout() ? event.objectId() : null,
                 event.subscriptionHint(), invoiceHint);
@@ -82,6 +81,9 @@ public class BillingReconciliation {
         if ("checkout.session.expired".equals(event.type()) && "OPEN".equals(evidence.status())
                 || event.subscriptionHint() != null && !event.checkout() && evidence.subscription() == null) {
             throw PaymentProblems.unavailable();
+        }
+        if (!event.checkout() && evidence.subscription() != null) {
+            return recurring.event(attempt, event);
         }
         return "PROCESSED";
     }

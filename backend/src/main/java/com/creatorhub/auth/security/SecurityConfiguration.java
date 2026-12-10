@@ -105,7 +105,10 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/payments", USERS + "/me/payments/*",
-                                USERS + "/me/memberships", CHECKOUT + "/*").authenticated()
+                                USERS + "/me/memberships", USERS + "/me/memberships/*",
+                                USERS + "/me/memberships/*/invoices", CHECKOUT + "/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, USERS + "/me/memberships/*/cancel", USERS + "/me/memberships/*/resume",
+                                USERS + "/me/memberships/*/refresh", USERS + "/me/billing/portal-session").authenticated()
                         .requestMatchers(HttpMethod.POST, CHECKOUT, CHECKOUT + "/*/refresh", CHECKOUT + "/*/expire",
                                 CHECKOUT + "/*/resume").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/following", CREATORS + "/me/onboarding-status").authenticated()

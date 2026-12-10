@@ -15,8 +15,5 @@ record PaymentEvidence(String sessionId, String status, Instant expiresAt, Subsc
             return type.startsWith("checkout.session.");
         }
 
-        boolean deferred() {
-            return (type.startsWith("invoice.") && !initialInvoice) || "customer.subscription.deleted".equals(type);
-        }
     }
 }

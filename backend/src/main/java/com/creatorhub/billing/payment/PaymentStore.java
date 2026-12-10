@@ -129,6 +129,16 @@ class PaymentStore {
                 .param("charge", payment.chargeId()).param("transfer", payment.transferId()).param("applicationFee", payment.applicationFeeId())
                 .param("amount", checkout.amount()).param("currency", checkout.currency()).param("applicationFeeMinor", payment.applicationFeeMinor())
                 .param("paid", utc(payment.paidAt())).param("recorded", utc(recordedAt)).update();
+        // Preserve the phase's initial ledger record. Provider reconciliation fills the service period later.
+        jdbc.sql("""
+                INSERT INTO stripe_invoices (id, subscription_id, environment, platform_account_id, stripe_invoice_id,
+                    status, billing_reason, currency, amount_due_minor, amount_paid_minor, amount_remaining_minor,
+                    payment_state, paid_at, last_synced_at)
+                VALUES (:id, :subscription, 'sandbox', :platform, :invoice, 'paid', 'subscription_create',
+                    :currency, :amount, :amount, 0, 'PAID', :paid, :recorded)
+                """).param("id", UUID.randomUUID()).param("subscription", subscription).param("platform", connect.platformAccountId())
+                .param("invoice", payment.invoiceId()).param("amount", checkout.amount()).param("currency", checkout.currency())
+                .param("paid", utc(payment.paidAt())).param("recorded", utc(recordedAt)).update();
     }
 
     void flagMismatch(Attempt attempt, Instant now) {

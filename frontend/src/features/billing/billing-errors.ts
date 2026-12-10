@@ -1,6 +1,7 @@
 import { messageFor } from '@/features/auth/auth-fields';
 import { ApiError } from '@/shared/api/problem-details';
 import { UnsafeCheckoutLink } from './billing-api';
+import { UnsafePortalLink } from './subscription-api';
 
 export function checkoutError(error: unknown): string {
   if (error instanceof UnsafeCheckoutLink) {
@@ -28,8 +29,38 @@ export function checkoutError(error: unknown): string {
   return messageFor(error);
 }
 
+export function subscriptionError(error: unknown): string {
+  if (error instanceof UnsafePortalLink)
+    return 'Stripe returned an unexpected Billing Portal link.';
+  if (error instanceof ApiError) {
+    if (error.status === 404)
+      return 'This membership or invoice is unavailable.';
+    if (error.status === 409)
+      return 'Stripe needs to confirm the current membership state. Refresh status before trying again.';
+    if (error.status === 429)
+      return 'Billing requests are temporarily limited. Try again after the cooldown.';
+    if (membershipChangePending(error))
+      return 'Stripe is confirming this change. Check membership status before trying again.';
+    if (error.status === 503)
+      return 'Stripe billing is temporarily unavailable. Try again shortly.';
+  }
+  return messageFor(error);
+}
+
+export function membershipChangePending(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    error.problem?.code === 'billing_membership_pending'
+  );
+}
+
 export function retryDelay(error: unknown, now = Date.now()): number {
-  if (!(error instanceof ApiError) || error.status !== 429) return 0;
+  if (
+    !(error instanceof ApiError) ||
+    (error.status !== 429 && !membershipChangePending(error))
+  )
+    return 0;
   const header = error.retryAfter;
   const delay =
     header && /^\d+$/.test(header)
