@@ -12,7 +12,6 @@ import {
   updateCheckout,
   type Checkout,
   type CheckoutStatus,
-  type HistoryKind,
 } from '@/features/billing/billing-api';
 import { checkoutError } from '@/features/billing/billing-errors';
 import {
@@ -24,6 +23,8 @@ import {
 } from '@/features/billing/billing-queries';
 import { formatMoney } from '@/features/membership/money';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
+import { billingReason } from '@/features/billing/billing-display';
+import { Pagination } from '@/features/billing/subscription-ui';
 
 const dates = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -43,7 +44,13 @@ function displayDate(value: string) {
   return <time dateTime={value}>{dates.format(new Date(value))}</time>;
 }
 
-function BillingTerms({ checkout }: { checkout: Checkout }) {
+function BillingTerms({
+  checkout,
+  amountLabel,
+}: {
+  checkout: Checkout;
+  amountLabel?: string;
+}) {
   return (
     <dl className="profile-details">
       <div>
@@ -56,9 +63,10 @@ function BillingTerms({ checkout }: { checkout: Checkout }) {
       </div>
       <div>
         <dt>
-          {checkout.status === 'PAYMENT_CONFIRMED'
-            ? 'Initial payment'
-            : 'Expected total'}
+          {amountLabel ??
+            (checkout.status === 'PAYMENT_CONFIRMED'
+              ? 'Initial payment'
+              : 'Expected total')}
         </dt>
         <dd>
           {formatMoney(checkout)} ({checkout.currency})
@@ -252,24 +260,19 @@ export function CheckoutCancelPage() {
   return <CheckoutPage cancelled />;
 }
 
-function HistoryPage({ kind }: { kind: HistoryKind }) {
+export function PaymentsPage() {
   const [page, setPage] = useState(0);
-  const history = usePurchaseHistory(kind, page);
-  const isPayments = kind === 'payments';
+  const history = usePurchaseHistory(page);
   return (
     <div className="page-stack">
       <header className="page-heading">
-        <h1>{isPayments ? 'Payment history' : 'Purchased memberships'}</h1>
-        <p>
-          These are verified initial Stripe Sandbox purchases. Subscription
-          management and premium content access are planned.
-        </p>
+        <h1>Payment history</h1>
+        <p>Verified initial payments and renewals from Stripe Sandbox.</p>
+        <Link to="/settings/memberships">My memberships</Link>
       </header>
       <ProfileQueryData
         query={history}
-        loading={
-          isPayments ? 'Loading your payments…' : 'Loading your memberships…'
-        }
+        loading="Loading your payments…"
         formatFailure={checkoutError}
       >
         {({ items, page, size, total }) => (
@@ -280,8 +283,20 @@ function HistoryPage({ kind }: { kind: HistoryKind }) {
                   <article key={entry.id} className="surface">
                     <h2>{entry.tierName}</h2>
                     <p className="badge">{statusLabel[entry.status]}</p>
-                    <BillingTerms checkout={entry} />
+                    <BillingTerms
+                      checkout={entry}
+                      amountLabel={billingReason(
+                        entry.billingReason ?? 'subscription_create',
+                      )}
+                    />
                     <Link to={`/c/${entry.creatorSlug}`}>View creator</Link>
+                    {entry.membershipId && (
+                      <Link
+                        to={`/settings/memberships/${entry.membershipId}#membership-invoices`}
+                      >
+                        View membership invoices
+                      </Link>
+                    )}
                     {entry.checkoutId && (
                       <Link
                         to={`/checkout/success?checkoutId=${entry.checkoutId}`}
@@ -294,43 +309,19 @@ function HistoryPage({ kind }: { kind: HistoryKind }) {
               </div>
             ) : (
               <section className="surface">
-                <p>
-                  {isPayments
-                    ? 'No confirmed Sandbox payments yet.'
-                    : 'No purchased Sandbox memberships yet.'}
-                </p>
+                <p>No confirmed Sandbox payments yet.</p>
               </section>
             )}
-            {(page > 0 || total > size) && (
-              <nav aria-label="Purchase history pages" className="button-row">
-                <Button
-                  className="button-outline"
-                  disabled={page === 0}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Previous
-                </Button>
-                <span>Page {page + 1}</span>
-                <Button
-                  className="button-outline"
-                  disabled={(page + 1) * size >= total}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Next
-                </Button>
-              </nav>
-            )}
+            <Pagination
+              page={page}
+              size={size}
+              total={total}
+              label="Payment history pages"
+              onChange={setPage}
+            />
           </>
         )}
       </ProfileQueryData>
     </div>
   );
-}
-
-export function PaymentsPage() {
-  return <HistoryPage kind="payments" />;
-}
-
-export function PurchasedMembershipsPage() {
-  return <HistoryPage kind="memberships" />;
 }

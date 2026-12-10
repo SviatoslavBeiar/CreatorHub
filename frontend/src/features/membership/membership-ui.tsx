@@ -8,7 +8,7 @@ import {
   PurchaseOffer,
   type SelectedOffer,
 } from '@/features/billing/purchase-offer';
-import { usePurchaseHistory } from '@/features/billing/billing-queries';
+import { useMemberships } from '@/features/billing/subscription-queries';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
 import {
@@ -152,13 +152,12 @@ export function PublicMembershipSection({
         tier.yearlyPrice?.checkoutAvailable,
     ),
   );
-  const history = usePurchaseHistory('memberships', 0, eligible && !owner);
-  const purchased = Boolean(
-    history.data?.items.some(
-      (entry) =>
-        entry.creatorSlug === slug && entry.status === 'PAYMENT_CONFIRMED',
-    ),
+  const billing = useMemberships(
+    0,
+    slug,
+    Boolean(query.data?.length) && !owner,
   );
+  const membership = billing.data?.items[0];
   if (
     query.error instanceof ApiError &&
     [401, 403, 404].includes(query.error.status)
@@ -189,7 +188,9 @@ export function PublicMembershipSection({
                   select={(selected) => setOffer({ tier, price: selected })}
                   creatorSlug={slug}
                   owner={owner}
-                  purchased={purchased}
+                  membership={membership}
+                  membershipUnavailable={billing.isError}
+                  membershipLoading={billing.isPending}
                 />
               )}
             />

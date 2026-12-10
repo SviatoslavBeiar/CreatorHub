@@ -35,9 +35,11 @@ class PlatformPaymentWebhook {
     private static final Pattern HEADER = Pattern.compile("[A-Za-z0-9_]+=[A-Za-z0-9_-]+(?:,[A-Za-z0-9_]+=[A-Za-z0-9_-]+)*");
     private static final Pattern RESERVED_ID = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private static final Set<String> TYPES = Set.of("checkout.session.completed", "checkout.session.expired",
-            "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "invoice.paid",
-            "invoice.payment_failed", "customer.subscription.created", "customer.subscription.updated",
-            "customer.subscription.deleted");
+            "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "invoice.created",
+            "invoice.finalized", "invoice.paid", "invoice.payment_succeeded", "invoice.payment_failed",
+            "invoice.payment_action_required", "invoice.voided", "invoice.marked_uncollectible",
+            "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
+            "customer.subscription.paused", "customer.subscription.resumed");
     private final StripeCheckoutSettings config;
     private final StripeConnectSettings connect;
     private final PlatformPaymentInbox inbox;

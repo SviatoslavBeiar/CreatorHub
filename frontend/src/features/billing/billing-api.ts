@@ -19,8 +19,6 @@ const statuses = [
 ] as const;
 
 export type CheckoutStatus = (typeof statuses)[number];
-export type HistoryKind = 'payments' | 'memberships';
-
 export type Checkout = {
   id: string;
   tierPriceId: string;
@@ -38,7 +36,11 @@ export type Checkout = {
 };
 
 export type History = {
-  items: (Checkout & { checkoutId?: string })[];
+  items: (Checkout & {
+    checkoutId?: string;
+    membershipId?: string;
+    billingReason?: string;
+  })[];
   total: number;
   page: number;
   size: number;
@@ -63,11 +65,11 @@ function checkoutStatus(value: unknown): value is CheckoutStatus {
   return statuses.some((status) => value === status);
 }
 
-function count(value: unknown): value is number {
+export function billingCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function checkout(value: unknown): Checkout {
+export function parseCheckout(value: unknown): Checkout {
   if (
     !isRecord(value) ||
     !isCheckoutId(value.id) ||
@@ -76,7 +78,7 @@ function checkout(value: unknown): Checkout {
     !isCreatorSlug(value.creatorSlug) ||
     typeof value.creatorName !== 'string' ||
     typeof value.tierName !== 'string' ||
-    !count(value.amountMinor) ||
+    !billingCount(value.amountMinor) ||
     value.amountMinor === 0 ||
     !isCurrency(value.currency) ||
     (value.billingInterval !== 'MONTHLY' &&
@@ -142,7 +144,7 @@ export async function beginCheckout(token: string, tierPriceId: string) {
     token,
     payload: { tierPriceId },
   });
-  const status = checkout(data);
+  const status = parseCheckout(data);
   if (status.tierPriceId !== tierPriceId)
     throw new Error('Checkout price did not match the confirmed offer.');
   return payable(data, status);
@@ -150,7 +152,7 @@ export async function beginCheckout(token: string, tierPriceId: string) {
 
 export async function resumeCheckout(token: string, id: string) {
   const data = await writeWithCsrf(`${sessions}/${id}/resume`, { token });
-  const status = checkout(data);
+  const status = parseCheckout(data);
   if (status.id !== id)
     throw new Error('Checkout response did not match the requested checkout.');
   return payable(data, status);
@@ -161,7 +163,7 @@ export async function readCheckout(
   id: string,
   signal?: AbortSignal,
 ) {
-  const status = checkout(
+  const status = parseCheckout(
     await requestJson(`${sessions}/${id}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal,
@@ -177,7 +179,7 @@ export async function updateCheckout(
   id: string,
   action: 'refresh' | 'expire',
 ) {
-  const status = checkout(
+  const status = parseCheckout(
     await writeWithCsrf(`${sessions}/${id}/${action}`, { token }),
   );
   if (status.id !== id)
@@ -185,39 +187,58 @@ export async function updateCheckout(
   return status;
 }
 
-export async function readPurchaseHistory(
-  token: string,
-  kind: HistoryKind,
+export function billingPage<T>(
+  data: unknown,
   page: number,
-  signal?: AbortSignal,
-): Promise<History> {
-  const data = await requestJson(`/v1/users/me/${kind}?page=${page}&size=20`, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  });
+  size: number,
+  parse: (item: unknown) => T,
+) {
   if (
     !isRecord(data) ||
     !Array.isArray(data.items) ||
-    !count(data.total) ||
-    !count(data.page) ||
-    !count(data.size) ||
+    !billingCount(data.total) ||
+    !billingCount(data.page) ||
+    !billingCount(data.size) ||
     data.page !== page ||
     data.size < 1 ||
-    data.size > 20 ||
+    data.size > size ||
     data.items.length > data.size
   ) {
-    throw new Error('Unexpected purchase history response.');
+    throw new Error('Unexpected billing page response.');
   }
   return {
-    items: data.items.map((item) => {
-      const current = checkout(item);
-      const checkoutId = isRecord(item) ? item.checkoutId : undefined;
-      if (checkoutId != null && !isCheckoutId(checkoutId))
-        throw new Error('Unexpected checkout reference.');
-      return { ...current, checkoutId: checkoutId ?? undefined };
-    }),
+    items: data.items.map(parse),
     total: data.total,
     page: data.page,
     size: data.size,
   };
+}
+
+export async function readPurchaseHistory(
+  token: string,
+  page: number,
+  signal?: AbortSignal,
+): Promise<History> {
+  const data = await requestJson(`/v1/users/me/payments?page=${page}&size=20`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+  return billingPage(data, page, 20, (item) => {
+    const current = parseCheckout(item);
+    if (!isRecord(item)) throw new Error('Unexpected payment reference.');
+    const { checkoutId, membershipId, billingReason } = item;
+    if (
+      (checkoutId != null && !isCheckoutId(checkoutId)) ||
+      (membershipId != null && !isCheckoutId(membershipId)) ||
+      (billingReason != null && typeof billingReason !== 'string')
+    ) {
+      throw new Error('Unexpected payment reference.');
+    }
+    return {
+      ...current,
+      checkoutId: checkoutId ?? undefined,
+      membershipId: membershipId ?? undefined,
+      billingReason: billingReason ?? undefined,
+    };
+  });
 }

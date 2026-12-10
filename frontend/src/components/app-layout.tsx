@@ -104,7 +104,7 @@ export function AppLayout({ user }: { user: Account }) {
           <NavLink to="/settings/sessions">Active sessions</NavLink>
           <NavLink to="/settings/account">Account management</NavLink>
           <NavLink to="/settings/payments">Payment history</NavLink>
-          <NavLink to="/settings/memberships">Purchased memberships</NavLink>
+          <NavLink to="/settings/memberships">My memberships</NavLink>
         </nav>
         <nav aria-label="Creator navigation">
           {user.roles.includes('CREATOR') ? (

@@ -139,6 +139,34 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
         await expect(subscriber.getByRole('heading', { name: 'Checkout Browser Tier', exact: true })).toBeVisible();
         await subscriber.goto('/settings/memberships');
         await expect(subscriber.getByRole('heading', { name: 'Checkout Browser Tier', exact: true })).toBeVisible();
+        const membershipLink = subscriber.getByRole('link', { name: 'Manage membership', exact: true });
+        const membershipPath = await membershipLink.getAttribute('href');
+        const details = origin + api + '/users/me/memberships/' + membershipPath.split('/').at(-1);
+        let resumeRequests = 0;
+        await subscriber.route(details, async (route) => {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          const actual = await response.json();
+          await route.fulfill({ json: {
+            ...actual, syncStatus: 'SYNCED', cancelAtPeriodEnd: resumeRequests === 0,
+            canCancel: resumeRequests > 0, canResume: resumeRequests === 0,
+          } });
+        });
+        await subscriber.route(details + '/resume', async (route) => {
+          expect(route.request().method()).toBe('POST');
+          resumeRequests++;
+          await route.fulfill({ status: 503, headers: { 'Retry-After': '60' },
+            contentType: 'application/problem+json', body: JSON.stringify({ code: 'billing_membership_pending' }) });
+        });
+        await membershipLink.click();
+        await expect(subscriber.getByRole('heading', { name: 'Invoice history' })).toBeVisible();
+        await subscriber.getByRole('button', { name: 'Resume membership', exact: true }).click();
+        await subscriber.getByRole('dialog').getByRole('button', { name: 'Resume membership', exact: true }).click();
+        await expect(subscriber.getByText('Scheduled cancellation removed.', { exact: true })).toBeVisible();
+        await expect(subscriber.getByRole('button', { name: 'Refresh status', exact: true })).toBeDisabled();
+        expect(resumeRequests).toBe(1);
+        expect(errors).toContain('503 ' + new URL(details + '/resume').pathname);
+        errors.splice(errors.indexOf('503 ' + new URL(details + '/resume').pathname), 1);
       } else {
         const callback = '/checkout/cancel?checkoutId=' + checkout.id;
         await subscriber.goto(callback);

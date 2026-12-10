@@ -76,4 +76,6 @@ The `/api/v1/creators/me/monetization` API requires a live session with a direct
 
 ## Purchases and payment history
 
+Membership, invoice and payment reads resolve the authenticated user and local resource ownership. Staff and creator roles confer no subscriber billing access. Cancel, resume, refresh and Billing Portal requests require a valid session and CSRF. A restricted subscriber can request identity-verified billing assistance. Financial synchronization cannot authorize access to paid content.
+
 An active authenticated subscriber can purchase another eligible creator’s current published offer. CreatorHub resolves destination and amounts independently of the browser. The subscriber’s user UUID scopes checkout and payment history reads and checkout mutations. Browser POSTs require CSRF. Platform webhook verification is limited to the exact billing webhook route and uses its own destination secret. A confirmed payment leaves content access unchanged.

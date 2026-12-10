@@ -194,6 +194,10 @@ erDiagram
 
 ## Initial Checkout records (Phase 10)
 
+Phase 11 extends `stripe_subscriptions` with authoritative billing periods, cancellation, and synchronization information. Verified terminal reconciliation can close the checkout's purchase exclusivity without modifying historical prices or payments. `stripe_subscription_operations` reserves one pending mutation per subscription and uses expiring claims.
+
+`stripe_invoices` belongs to the provider subscription and is unique per Sandbox platform and provider invoice ID. `stripe_recurring_payments` records individual provider payments for an invoice with unique payment identities. `stripe_paid_periods` associates one verified service interval with its original invoice and subscription. Coverage uses the union of those intervals, excluding gaps. Migration 015 backfills only the known initial invoice facts and retains the original payment row.
+
 Changesets `013-stripe-checkout` and `014-stripe-initial-payment` add the platform catalog, customer mapping, purchase reservation, signed platform inbox and initial payment records. Applied Connect changesets remain intact.
 
 | Table | Boundary |

@@ -22,7 +22,16 @@ function safeCallback(path: unknown) {
   if (url?.origin !== 'https://creatorhub.invalid') return undefined;
   if (
     url.pathname === '/studio/monetization/return' ||
-    url.pathname === '/studio/monetization/refresh'
+    url.pathname === '/studio/monetization/refresh' ||
+    url.pathname === '/settings/payments' ||
+    url.pathname === '/settings/memberships' ||
+    url.pathname === '/settings/memberships/return'
+  )
+    return url.pathname;
+  const membershipPrefix = '/settings/memberships/';
+  if (
+    url.pathname.startsWith(membershipPrefix) &&
+    isCheckoutId(url.pathname.slice(membershipPrefix.length))
   )
     return url.pathname;
   if (

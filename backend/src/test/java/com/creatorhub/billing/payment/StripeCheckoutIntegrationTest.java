@@ -5,6 +5,7 @@ import com.creatorhub.billing.checkout.StripeCheckoutGateway;
 import com.creatorhub.billing.checkout.StripeCheckoutGateway.Session;
 import com.creatorhub.billing.checkout.StripeCheckoutGateway.SessionRequest;
 import com.creatorhub.billing.connect.StripeConnectGateway;
+import com.creatorhub.billing.subscription.SubscriptionLifecycle;
 import com.creatorhub.user.GlobalRole;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -84,9 +85,12 @@ class StripeCheckoutIntegrationTest {
     @MockitoBean StripeConnectGateway connect;
     @MockitoBean StripeCheckoutGateway checkout;
     @MockitoBean InitialPaymentStripe payments;
+    @MockitoBean SubscriptionLifecycle lifecycle;
+    @MockitoBean RecurringInvoiceStripe invoices;
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
     @Autowired ObjectMapper json;
+    @Autowired PlatformPaymentInbox inbox;
     @Autowired AccessTokens tokens;
     @Autowired PasswordEncoder passwordEncoder;
 
@@ -218,6 +222,113 @@ class StripeCheckoutIntegrationTest {
         write(fixture.buyer(), CHECKOUT, Map.of("tierPriceId", fixture.price()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("billing_price_unavailable"));
         verify(checkout, times(0)).createSession(any());
+    }
+
+    @Test
+    void reconcilesFailedRenewalThenVerifiedRecoveryWithoutDuplicateCoverage() throws Exception {
+        Fixture fixture = fixture();
+        UUID id = start(fixture);
+        String suffix = compact(id);
+        String providerSubscription = "sub_" + suffix;
+        var initial = new PaymentEvidence(sessionId(id), "PAYMENT_CONFIRMED", Instant.now().plusSeconds(3600),
+                new PaymentEvidence.Subscription(providerSubscription, "active"),
+                new PaymentEvidence.Payment("in_" + suffix, "inpay_" + suffix, "pi_" + suffix, "ch_" + suffix,
+                        "tr_" + suffix, "fee_" + suffix, 50L, Instant.now()));
+        when(payments.read(any(), eq(sessionId(id)), isNull())).thenReturn(Optional.of(initial));
+        webhook(event("evt_initial" + suffix, id, "checkout.session.completed", false)).andExpect(status().isNoContent());
+        UUID membershipId = jdbc.sql("select id from stripe_subscriptions where checkout_id = ?")
+                .param(id).query(UUID.class).single();
+        String invoice = "in_renewal" + suffix;
+        var now = Instant.parse("2026-03-01T10:00:00Z");
+        var service = new RecurringInvoiceStripe.ServicePeriod(now, Instant.parse("2026-04-01T10:00:00Z"));
+        var failed = new RecurringInvoiceStripe.InvoiceObservation(invoice, "open", "subscription_cycle", "pln",
+                500, 0, 500, "FAILED", service, now, null, now.plusSeconds(3600), null, null);
+        when(invoices.read(any(), eq(invoice), any())).thenReturn(failed);
+        webhook(invoiceEvent("evt_failed" + suffix, id, invoice, providerSubscription, "invoice.payment_failed"))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.sql("select payment_state from stripe_invoices where stripe_invoice_id = ?")
+                .param(invoice).query(String.class).single()).isEqualTo("FAILED");
+        assertThat(jdbc.sql("select count(*) from stripe_paid_periods where subscription_id = ?")
+                .param(membershipId).query(Long.class).single()).isZero();
+        var proof = new InitialPaymentStripe.VerifiedPayment(new PaymentEvidence.Payment(invoice, "inpay_renewal" + suffix,
+                "pi_renewal" + suffix, "ch_renewal" + suffix, "tr_renewal" + suffix, "fee_renewal" + suffix, 50L, now), true);
+        var paid = new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln",
+                500, 500, 0, "PAID", service, now, now, null, proof, null);
+        when(invoices.read(any(), eq(invoice), eq("invoice.paid"))).thenReturn(paid);
+        var samePaymentWithLaterProviderTime = new InitialPaymentStripe.VerifiedPayment(new PaymentEvidence.Payment(invoice,
+                proof.payment().invoicePaymentId(), proof.payment().intentId(), proof.payment().chargeId(),
+                proof.payment().transferId(), proof.payment().applicationFeeId(), 50L, now.plusSeconds(3600)), true);
+        var reread = new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln",
+                500, 500, 0, "PAID", service, now, now, null, samePaymentWithLaterProviderTime, null);
+        when(invoices.read(any(), eq(invoice), eq("invoice.payment_succeeded"))).thenReturn(reread);
+        webhook(invoiceEvent("evt_renewed" + suffix, id, invoice, providerSubscription, "invoice.paid"))
+                .andExpect(status().isNoContent());
+        webhook(invoiceEvent("evt_repeat" + suffix, id, invoice, providerSubscription, "invoice.payment_succeeded"))
+                .andExpect(status().isNoContent());
+        webhook(invoiceEvent("evt_stale_failure" + suffix, id, invoice, providerSubscription, "invoice.payment_failed"))
+                .andExpect(status().isNoContent());
+        var conflictingCharge = new InitialPaymentStripe.VerifiedPayment(new PaymentEvidence.Payment(invoice,
+                proof.payment().invoicePaymentId(), proof.payment().intentId(), "ch_other" + suffix,
+                proof.payment().transferId(), proof.payment().applicationFeeId(), 50L, now), true);
+        when(invoices.read(any(), eq(invoice), eq("invoice.finalized"))).thenReturn(
+                new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln",
+                        500, 500, 0, "PAID", service, now, now, null, conflictingCharge, null));
+        webhook(invoiceEvent("evt_conflicting_charge" + suffix, id, invoice, providerSubscription, "invoice.finalized"))
+                .andExpect(status().isServiceUnavailable());
+        assertThat(jdbc.sql("select payment_state from stripe_invoices where stripe_invoice_id = ?")
+                .param(invoice).query(String.class).single()).isEqualTo("PAID");
+        assertThat(jdbc.sql("select count(*) from stripe_paid_periods where subscription_id = ?")
+                .param(membershipId).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select extract(epoch from paid_at)::bigint from stripe_recurring_payments where stripe_invoice_payment_id = ?")
+                .param(proof.payment().invoicePaymentId()).query(Long.class).single()).isEqualTo(now.getEpochSecond());
+        mvc.perform(get("/api/v1/users/me/payments").header(AUTHORIZATION, bearer(fixture.buyer())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2));
+        var paymentId = jdbc.sql("select id from stripe_recurring_payments where stripe_invoice_payment_id = ?")
+                .param(proof.payment().invoicePaymentId()).query(UUID.class).single();
+        mvc.perform(get("/api/v1/users/me/payments/" + paymentId).header(AUTHORIZATION, bearer(fixture.stranger())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void recoversDeferredInvoiceAfterAnInterruptedProcessingLease() throws Exception {
+        Fixture fixture = fixture();
+        UUID id = start(fixture);
+        String suffix = compact(id);
+        String subscription = "sub_lease" + suffix;
+        var initial = new PaymentEvidence(sessionId(id), "PAYMENT_CONFIRMED", Instant.now().plusSeconds(3600),
+                new PaymentEvidence.Subscription(subscription, "active"),
+                new PaymentEvidence.Payment("in_lease" + suffix, "inpay_lease" + suffix, "pi_lease" + suffix,
+                        "ch_lease" + suffix, null, null, null, Instant.now()));
+        when(payments.read(any(), eq(sessionId(id)), isNull())).thenReturn(Optional.of(initial));
+        webhook(event("evt_lease_initial" + suffix, id, "checkout.session.completed", false)).andExpect(status().isNoContent());
+        String invoice = "in_lease_renewal" + suffix;
+        String event = "evt_deferred" + suffix;
+        jdbc.sql("""
+                INSERT INTO stripe_platform_webhook_events(id, environment, platform_account_id, stripe_event_id,
+                    event_type, stripe_object_id, checkout_hint, subscription_hint, initial_invoice, status, attempts,
+                    received_at, last_attempt_at, processed_at, claim_id, claim_until)
+                VALUES (?, 'sandbox', ?, ?, 'invoice.payment_failed', ?, ?, ?, false, 'DEFERRED', 1,
+                    now() - interval '20 minutes', now() - interval '10 minutes', now() - interval '10 minutes',
+                    gen_random_uuid(), now() - interval '5 minutes')
+                """).params(UUID.randomUUID(), PLATFORM, event, invoice, id, subscription).update();
+        var observation = new RecurringInvoiceStripe.InvoiceObservation(invoice, "open", "subscription_cycle", "pln",
+                500, 0, 500, "FAILED", null, Instant.now(), null, null, null, null);
+        when(invoices.read(any(), eq(invoice), eq("invoice.payment_failed"))).thenReturn(observation);
+        inbox.recover(PLATFORM, 10);
+        assertThat(jdbc.sql("""
+                        select status || ':' || attempts || ':' || (claim_until is null)::text
+                        from stripe_platform_webhook_events where stripe_event_id = ?
+                        """).param(event).query(String.class).single()).isEqualTo("PROCESSED:2:true");
+        assertThat(jdbc.sql("select payment_state from stripe_invoices where stripe_invoice_id = ?")
+                .param(invoice).query(String.class).single()).isEqualTo("FAILED");
+    }
+
+    private String invoiceEvent(String id, UUID checkout, String invoice, String subscription, String type) {
+        return json.writeValueAsString(Map.of("object", "event", "id", id, "livemode", false,
+                "type", type, "created", Instant.now().getEpochSecond(), "data", Map.of("object", Map.of(
+                        "object", "invoice", "id", invoice, "billing_reason", "subscription_cycle",
+                        "parent", Map.of("subscription_details", Map.of("subscription", subscription,
+                                "metadata", Map.of("creatorhub_checkout_id", checkout.toString())))))));
     }
 
     private UUID start(Fixture fixture) throws Exception {

@@ -171,6 +171,11 @@ class InitialPaymentStripe {
 
     private static PaymentEvidence.Payment validatePayment(StripeClient client, PaymentStore.Attempt attempt, Invoice invoice)
             throws StripeException {
+        return verifyPayment(client, attempt, invoice).payment();
+    }
+
+    static VerifiedPayment verifyPayment(StripeClient client, PaymentStore.Attempt attempt, Invoice invoice)
+            throws StripeException {
         require(amount(invoice.getAmountPaid(), attempt.amount()) && amount(invoice.getAmountRemaining(), 0));
         var payments = client.v1().invoicePayments().list(InvoicePaymentListParams.builder().setInvoice(invoice.getId())
                 .setLimit(20L).build());
@@ -217,9 +222,14 @@ class InitialPaymentStripe {
             paidAt = invoice.getStatusTransitions().getPaidAt();
         }
         require(paidAt != null && paidAt > 0);
-        return new PaymentEvidence.Payment(invoice.getId(), payment.getId(), intent.getId(), charge.getId(),
+        var evidence = new PaymentEvidence.Payment(invoice.getId(), payment.getId(), intent.getId(), charge.getId(),
                 charge.getTransfer(), charge.getApplicationFee(), fee, Instant.ofEpochSecond(paidAt));
+        boolean unadjusted = Boolean.FALSE.equals(charge.getDisputed()) && Boolean.FALSE.equals(charge.getRefunded())
+                && amount(charge.getAmountRefunded(), 0);
+        return new VerifiedPayment(evidence, unadjusted);
     }
+
+    record VerifiedPayment(PaymentEvidence.Payment payment, boolean unadjusted) { }
 
     private static boolean price(PaymentStore.Attempt attempt, Price value) {
         return value != null && attempt.price().equals(value.getId()) && Boolean.FALSE.equals(value.getLivemode())

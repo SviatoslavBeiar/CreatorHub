@@ -39,11 +39,13 @@ class AuthorizationMigrationTest {
     private static final UUID EXISTING_PRICE = UUID.randomUUID();
     private static final UUID EXISTING_POST = UUID.randomUUID();
     private static final UUID EXISTING_ATTACHMENT = UUID.randomUUID();
+    private static final UUID EXISTING_CHECKOUT = UUID.randomUUID();
+    private static final UUID EXISTING_SUBSCRIPTION = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
     @BeforeAll
-    static void upgradePopulatedDatabaseThroughPhaseTen() throws Exception {
+    static void upgradePopulatedDatabaseThroughPhaseEleven() throws Exception {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         jdbc = JdbcClient.create(source);
 
@@ -172,6 +174,43 @@ class AuthorizationMigrationTest {
                     values (gen_random_uuid(), 'sandbox', 'acct_MigrationPlatform', 'evt_MigrationConnect',
                             'account.updated', 'acct_MigrationCreator', 'PROCESSED', 1, now(), now(), now())
                     """).update();
+            liquibase.update(2, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("""
+                    insert into stripe_products values
+                    (gen_random_uuid(), ?, 'acct_MigrationPlatform', 'sandbox', 'prod_Migration', 'Established tier', now())
+                    """).param(EXISTING_TIER).update();
+            phaseTwo.sql("""
+                    insert into stripe_prices
+                    select gen_random_uuid(), tier_id, ?, id, platform_account_id, environment,
+                        'price_Migration', 1200, 'USD', 'MONTHLY', now()
+                    from stripe_products where stripe_product_id = 'prod_Migration'
+                    """).param(EXISTING_PRICE).update();
+            phaseTwo.sql("""
+                    insert into stripe_customers values
+                    (gen_random_uuid(), ?, 'acct_MigrationPlatform', 'sandbox', 'cus_Migration', now())
+                    """).param(LEGACY_SUSPENDED_USER).update();
+            phaseTwo.sql("""
+                    insert into checkout_sessions (id, subscriber_user_id, creator_id, tier_id, tier_price_id,
+                        platform_account_id, environment, stripe_customer_id, stripe_price_id, destination_account_id,
+                        stripe_session_id, creator_slug, creator_name, tier_name, amount_minor, currency, billing_interval,
+                        fee_percent, status, success_url, cancel_url, created_at, updated_at, expires_at, paid_at,
+                        provider_create_started_at, subscription_status)
+                    values (?, ?, ?, ?, ?, 'acct_MigrationPlatform', 'sandbox', 'cus_Migration', 'price_Migration',
+                        'acct_MigrationCreator', 'cs_test_Migration', 'existing-creator', 'Existing Creator',
+                        'Established tier', 1200, 'USD', 'MONTHLY', 10, 'PAYMENT_CONFIRMED',
+                        'http://localhost/checkout/success', 'http://localhost/checkout/cancel',
+                        now(), now(), now() + interval '1 hour', now(), now(), 'active')
+                    """).params(EXISTING_CHECKOUT, LEGACY_SUSPENDED_USER, EXISTING_CREATOR, EXISTING_TIER, EXISTING_PRICE).update();
+            phaseTwo.sql("""
+                    insert into stripe_subscriptions values
+                    (?, ?, 'sandbox', 'acct_MigrationPlatform', 'sub_Migration', 'active', 'CONFIRMED', now(), now())
+                    """).params(EXISTING_SUBSCRIPTION, EXISTING_CHECKOUT).update();
+            phaseTwo.sql("""
+                    insert into stripe_initial_payments values (gen_random_uuid(), ?, 'sandbox', 'acct_MigrationPlatform',
+                        'in_Migration', 'inpay_Migration', 'pi_Migration', 'ch_Migration', 'tr_Migration', 'fee_Migration',
+                        1200, 'USD', 120, now(), now())
+                    """).param(EXISTING_SUBSCRIPTION).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -179,7 +218,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("014-stripe-initial-payment");
+                .query(String.class).single()).isEqualTo("015-stripe-subscription-lifecycle");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -199,6 +238,20 @@ class AuthorizationMigrationTest {
                     where s.id = ? and t.id = ? and s.revoked_at is null and t.revoked_at is null
                 )
                 """).params(ACTIVE_SESSION, ACTIVE_REFRESH_TOKEN).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void backfillsTheKnownInitialInvoiceWithoutInventingServicePeriods() {
+        assertThat(jdbc.sql("""
+                select concat(i.payment_state, ':', i.amount_paid_minor, ':', i.currency, ':', s.reconciliation_status)
+                from stripe_invoices i join stripe_subscriptions s on s.id = i.subscription_id
+                where s.id = ? and s.checkout_id = ? and stripe_invoice_id = 'in_Migration'
+                  and i.paid_at is not null and i.created_at is null and i.period_start is null and i.period_end is null
+                """).params(EXISTING_SUBSCRIPTION, EXISTING_CHECKOUT).query(String.class).single()).isEqualTo("PAID:1200:USD:PENDING");
+        assertThat(jdbc.sql("select count(*) from stripe_paid_periods where subscription_id = ?")
+                .param(EXISTING_SUBSCRIPTION).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select amount_minor from stripe_initial_payments where subscription_id = ?")
+                .param(EXISTING_SUBSCRIPTION).query(Long.class).single()).isEqualTo(1200L);
     }
 
     @Test
