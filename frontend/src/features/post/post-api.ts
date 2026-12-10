@@ -56,6 +56,7 @@ export type PublicPost = {
   creator: CreatorIdentity;
   access: 'FULL_ACCESS' | 'LOCKED';
   following: boolean;
+  requiredTiers: { id: string; name: string }[];
 };
 export type PublicPostDetail = PublicPost &
   (
@@ -133,6 +134,20 @@ function readOwnedDetail(value: unknown): OwnerPostDetail {
   };
 }
 
+function readRequiredTiers(value: unknown) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return isUnexpected();
+  return value.map((tier: unknown) => {
+    if (
+      !isRecord(tier) ||
+      typeof tier.id !== 'string' ||
+      typeof tier.name !== 'string'
+    )
+      return isUnexpected();
+    return { id: tier.id, name: tier.name };
+  });
+}
+
 function readPublic(value: unknown): PublicPost {
   if (
     !isRecord(value) ||
@@ -149,6 +164,10 @@ function readPublic(value: unknown): PublicPost {
     access: value.access,
     following: value.following,
     publishedAt: value.publishedAt,
+    requiredTiers:
+      value.audience === 'SELECTED_TIERS'
+        ? readRequiredTiers(value.requiredTiers)
+        : [],
     creator: {
       slug: value.creator.slug,
       displayName: value.creator.displayName,

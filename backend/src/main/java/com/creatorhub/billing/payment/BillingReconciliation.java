@@ -46,6 +46,9 @@ public class BillingReconciliation {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String processPlatformEvent(PaymentEvidence.Event event) {
         requireEnabled();
+        if (PaymentEvidence.Event.isAdjustment(event.type())) {
+            return recurring.adjustment(event);
+        }
         Optional<PaymentStore.Attempt> resolved = event.checkoutHint() != null ? store.find(event.checkoutHint()) : Optional.empty();
         if (resolved.isEmpty() && event.checkout()) {
             resolved = store.findSession(event.objectId());

@@ -45,6 +45,10 @@ function safeCallback(path: unknown) {
   }
   if (url.pathname.startsWith('/c/') && isCreatorSlug(url.pathname.slice(3)))
     return url.pathname;
+  const post = /^\/c\/([a-z0-9-]+)\/posts\/([a-z0-9-]{3,80})$/.exec(
+    url.pathname,
+  );
+  if (post && isCreatorSlug(post[1])) return url.pathname;
   return undefined;
 }
 

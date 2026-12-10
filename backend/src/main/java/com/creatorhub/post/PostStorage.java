@@ -41,7 +41,7 @@ class PostStorage {
             where p.status = 'PUBLISHED' and
             """ + CreatorVisibility.published("c", "u");
     private static final String PUBLIC_COLUMNS = """
-            select p.id, p.slug, p.title, p.teaser, p.audience, p.published_at, c.slug as creator_slug,
+            select p.id, p.creator_id, p.slug, p.title, p.teaser, p.audience, p.published_at, c.slug as creator_slug,
                 c.display_name, c.avatar_media_id, coalesce(c.user_id = :viewer, false) as owner,
             """ + FOLLOW + " as following ";
     private static final String PUBLIC_ORDER = " order by p.published_at desc, p.id desc limit :size offset :offset";
@@ -167,6 +167,24 @@ class PostStorage {
                 .param("id", id).query(UUID.class).list();
     }
 
+    Map<UUID, List<SelectedTier>> selectedTiers(List<UUID> postIds) {
+        if (postIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<SelectedTier>> selected = new HashMap<>();
+        jdbc.sql("""
+                select pt.post_id, pt.tier_id, case when t.status = 'PUBLISHED' then t.name end as public_name
+                from post_tiers pt join membership_tiers t on t.id = pt.tier_id and t.creator_id = pt.creator_id
+                where pt.post_id in (:ids) order by pt.post_id, t.sort_order, pt.tier_id
+                """).param("ids", postIds).query((row, index) -> {
+                    selected.computeIfAbsent(row.getObject("post_id", UUID.class), ignored -> new ArrayList<>())
+                            .add(new SelectedTier(row.getObject("tier_id", UUID.class), row.getString("public_name")));
+                    return row.getObject("post_id", UUID.class);
+                }).list();
+        selected.replaceAll((id, tiers) -> List.copyOf(tiers));
+        return selected;
+    }
+
     void replaceTiers(UUID creator, UUID id, List<UUID> tiers) {
         jdbc.sql("delete from post_tiers where post_id = :id").param("id", id).update();
         for (UUID tier : tiers) {
@@ -228,10 +246,12 @@ class PostStorage {
     }
 
     private static PublicRow publicRow(ResultSet row) throws SQLException {
-        return new PublicRow(row.getObject("id", UUID.class), row.getString("slug"), row.getString("title"),
+        return new PublicRow(row.getObject("id", UUID.class), row.getObject("creator_id", UUID.class), row.getString("slug"), row.getString("title"),
                 row.getString("teaser"), Audience.valueOf(row.getString("audience")), instant(row, "published_at"),
                 new PublicCreator(row.getString("creator_slug"), row.getString("display_name"),
                         CreatorVisibility.mediaUrl(row.getObject("avatar_media_id", UUID.class))),
                 row.getBoolean("owner"), row.getBoolean("following"));
     }
+
+    record SelectedTier(UUID id, String publicName) {}
 }

@@ -26,10 +26,11 @@ final class PostModels {
     record Post(UUID id, String title, String slug, String teaser, Status status, Audience audience,
                 Instant updatedAt, Instant firstPublishedAt, Instant publishedAt, Instant archivedAt, long version) {}
 
-    record PublicRow(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
+    record PublicRow(UUID id, UUID creatorId, String slug, String title, String teaser, Audience audience, Instant publishedAt,
                      PublicCreator creator, boolean owner, boolean following) {}
 
     record PublicCreator(String slug, String displayName, String avatarUrl) {}
+    record RequiredTier(UUID id, String name) {}
 
     record Page<T>(List<T> items, int page, int size, long total) {}
 
@@ -57,21 +58,22 @@ final class PostModels {
     sealed interface PublicDetail permits PublicSummary, FullPost {}
 
     record PublicSummary(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
-                         List<String> tags, PublicCreator creator, Access access, boolean following) implements PublicDetail {
-        static PublicSummary from(PublicRow row, List<String> tags, Access access) {
+                         List<String> tags, PublicCreator creator, Access access, boolean following,
+                         List<RequiredTier> requiredTiers) implements PublicDetail {
+        static PublicSummary from(PublicRow row, List<String> tags, Access access, List<RequiredTier> requiredTiers) {
             return new PublicSummary(row.id(), row.slug(), row.title(), row.teaser(), row.audience(), row.publishedAt(),
-                    tags, row.creator(), access, row.following());
+                    tags, row.creator(), access, row.following(), requiredTiers);
         }
 
         FullPost withContent(JsonNode content, List<Attachment> attachments) {
-            return new FullPost(id, slug, title, teaser, audience, publishedAt, tags, creator, access, following, content,
-                    attachments);
+            return new FullPost(id, slug, title, teaser, audience, publishedAt, tags, creator, access, following,
+                    requiredTiers, content, attachments);
         }
     }
 
     record FullPost(UUID id, String slug, String title, String teaser, Audience audience, Instant publishedAt,
                     List<String> tags, PublicCreator creator, Access access, boolean following,
-                    JsonNode content, List<Attachment> attachments) implements PublicDetail {}
+                    List<RequiredTier> requiredTiers, JsonNode content, List<Attachment> attachments) implements PublicDetail {}
 
     static ApiProblem invalid(String detail) {
         return new ApiProblem(HttpStatus.BAD_REQUEST, "validation_failed", detail);

@@ -114,7 +114,11 @@ try {
     $env:STRIPE_SECRET_KEY = 'sk_test_' + [guid]::NewGuid().ToString('N')
     $env:STRIPE_CONNECT_WEBHOOK_SECRET = 'whsec_' + [guid]::NewGuid().ToString('N')
     $env:STRIPE_CHECKOUT_ENABLED = if ($Checkout) { 'true' } else { 'false' }
-    if ($Checkout) { $env:STRIPE_PLATFORM_WEBHOOK_SECRET = 'whsec_' + [guid]::NewGuid().ToString('N') }
+    if ($Checkout) {
+        $env:STRIPE_PLATFORM_WEBHOOK_SECRET = 'whsec_' + [guid]::NewGuid().ToString('N')
+    } else {
+        Remove-Item Env:STRIPE_PLATFORM_WEBHOOK_SECRET -ErrorAction SilentlyContinue
+    }
     $env:CREATORHUB_E2E_STRIPE_CONTROL_TOKEN = [guid]::NewGuid().ToString('N')
     $env:CREATORHUB_E2E_BOOTSTRAP_PROJECT = $Project
     $env:CREATORHUB_E2E_ENV_FILE = $environmentPath

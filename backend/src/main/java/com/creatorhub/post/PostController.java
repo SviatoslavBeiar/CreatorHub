@@ -12,8 +12,10 @@ import com.creatorhub.post.PostModels.PublicDetail;
 import com.creatorhub.post.PostModels.PublicSummary;
 import com.creatorhub.post.PostModels.Transition;
 import com.creatorhub.shared.exception.ApiProblem;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -107,21 +109,26 @@ class PostController {
     }
 
     @GetMapping(TIMELINE)
-    Page<PublicSummary> timeline(@AuthenticationPrincipal Jwt jwt, @PathVariable String creatorSlug,
-                                @RequestParam(required = false) String tag, @RequestParam(defaultValue = "0") int page,
-                                @RequestParam(required = false) Integer size) {
-        return posts.timeline(jwt, creatorSlug, tag, page, size);
+    ResponseEntity<Page<PublicSummary>> timeline(@AuthenticationPrincipal Jwt jwt, @PathVariable String creatorSlug,
+                                                 @RequestParam(required = false) String tag, @RequestParam(defaultValue = "0") int page,
+                                                 @RequestParam(required = false) Integer size) {
+        return privateResponse(posts.timeline(jwt, creatorSlug, tag, page, size));
     }
 
     @GetMapping(TIMELINE + "/{postSlug}")
-    PublicDetail publicPost(@AuthenticationPrincipal Jwt jwt, @PathVariable String creatorSlug, @PathVariable String postSlug) {
-        return posts.publicPost(jwt, creatorSlug, postSlug);
+    ResponseEntity<PublicDetail> publicPost(@AuthenticationPrincipal Jwt jwt, @PathVariable String creatorSlug,
+                                            @PathVariable String postSlug) {
+        return privateResponse(posts.publicPost(jwt, creatorSlug, postSlug));
     }
 
     @GetMapping("/feed/following")
-    Page<PublicSummary> feed(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "0") int page,
-                             @RequestParam(required = false) Integer size) {
-        return posts.feed(jwt, page, size);
+    ResponseEntity<Page<PublicSummary>> feed(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(required = false) Integer size) {
+        return privateResponse(posts.feed(jwt, page, size));
+    }
+
+    private static <T> ResponseEntity<T> privateResponse(T value) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).body(value);
     }
 
     private JsonNode body(InputStream input) {

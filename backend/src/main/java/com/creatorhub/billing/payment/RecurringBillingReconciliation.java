@@ -50,12 +50,28 @@ public class RecurringBillingReconciliation {
         return "PROCESSED";
     }
 
+    String adjustment(PaymentEvidence.Event event) {
+        var matches = invoices.adjustmentTargets(event.objectId());
+        if (matches.isEmpty()) {
+            return "IGNORED";
+        }
+        if (matches.size() != 1) {
+            throw PaymentProblems.mismatch();
+        }
+        var target = matches.getFirst();
+        var checkout = checkouts.find(target.checkout()).orElseThrow(PaymentProblems::unavailable);
+        var membership = invoices.membership(checkout).orElseThrow(PaymentProblems::unavailable);
+        observe(membership, target.invoice(), event.type(), true);
+        return "PROCESSED";
+    }
+
     void sweep(UUID checkoutId) {
         var checkout = checkouts.find(checkoutId).orElseThrow(PaymentProblems::notFound);
         var known = invoices.membership(checkout).orElseThrow(PaymentProblems::notFound);
         lifecycle.reconcile(known.id());
         var synced = invoices.membership(checkout).orElseThrow(PaymentProblems::notFound);
         var candidates = new LinkedHashSet<>(invoices.invoicesToCheck(synced, 2));
+        candidates.addAll(invoices.coveringInvoices(synced, clock.instant()));
         if (synced.latestInvoice() != null) {
             candidates.add(synced.latestInvoice());
         }
@@ -85,14 +101,26 @@ public class RecurringBillingReconciliation {
     private void observe(RecurringInvoiceStore.Membership membership, String invoiceId, String eventType,
                          boolean coverageEligible) {
         Instant observedAt = clock.instant();
-        var evidence = stripe.read(membership, invoiceId, eventType);
         try {
+            var evidence = stripe.read(membership, invoiceId, eventType);
             invoices.reconcile(membership, evidence, observedAt, coverageEligible);
+            if (evidence.retry() != null) {
+                throw evidence.retry();
+            }
+            if (PaymentEvidence.Event.isAdjustment(eventType) && (evidence.proof() == null
+                    || evidence.proof().validity() == FinancialValidity.UNKNOWN
+                    || (("transfer.reversed".equals(eventType) || "charge.refunded".equals(eventType))
+                        && evidence.proof().validity() == FinancialValidity.VALID))) {
+                throw PaymentProblems.unavailable();
+            }
         } catch (DataIntegrityViolationException conflict) {
+            invoices.flagConflict(membership, invoiceId, observedAt);
             throw PaymentProblems.mismatch();
-        }
-        if (evidence.retry() != null) {
-            throw evidence.retry();
+        } catch (ApiProblem problem) {
+            if (PaymentProblems.mismatch().code().equals(problem.code())) {
+                invoices.flagConflict(membership, invoiceId, observedAt);
+            }
+            throw problem;
         }
     }
 }

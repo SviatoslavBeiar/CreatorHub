@@ -4,6 +4,7 @@ import com.creatorhub.CreatorHubApplication;
 import com.creatorhub.billing.checkout.StripeCheckoutGateway;
 import com.creatorhub.billing.connect.StripeConnectGateway;
 import com.creatorhub.billing.payment.BrowserPaymentEvidence;
+import com.creatorhub.billing.subscription.BrowserSubscriptionEvidence;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.springframework.boot.SpringApplication;
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * listener changes the fake provider response while the real application handles all requests.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import(BrowserPaymentEvidence.class)
+@Import({BrowserPaymentEvidence.class, BrowserSubscriptionEvidence.class})
 public class StripeBrowserHarness {
     public static void main(String[] args) {
         String database = System.getenv("SPRING_DATASOURCE_URL");

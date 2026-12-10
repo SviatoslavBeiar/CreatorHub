@@ -4,13 +4,17 @@ import com.creatorhub.auth.security.AccessTokens;
 import com.creatorhub.billing.checkout.StripeCheckoutGateway;
 import com.creatorhub.billing.checkout.StripeCheckoutGateway.Session;
 import com.creatorhub.billing.checkout.StripeCheckoutGateway.SessionRequest;
+import com.creatorhub.billing.connect.ConnectReconciliation;
 import com.creatorhub.billing.connect.StripeConnectGateway;
+import com.creatorhub.billing.entitlement.PaidMembershipEntitlements;
 import com.creatorhub.billing.subscription.SubscriptionLifecycle;
 import com.creatorhub.user.GlobalRole;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
@@ -47,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -91,6 +96,8 @@ class StripeCheckoutIntegrationTest {
     @Autowired JdbcClient jdbc;
     @Autowired ObjectMapper json;
     @Autowired PlatformPaymentInbox inbox;
+    @Autowired ConnectReconciliation connectReconciliation;
+    @Autowired PaidMembershipEntitlements entitlements;
     @Autowired AccessTokens tokens;
     @Autowired PasswordEncoder passwordEncoder;
 
@@ -124,7 +131,54 @@ class StripeCheckoutIntegrationTest {
         var storedDestination = jdbc.sql("select destination_account_id from checkout_sessions where id = ?")
                 .param(id).query(String.class).single();
         assertThat(storedDestination).isEqualTo(fixture.destination());
+        jdbc.sql("update users set status = 'BANNED' where id = ?").param(fixture.stranger().id()).update();
+        write(fixture.stranger(), CHECKOUT, Map.of("tierPriceId", fixture.price())).andExpect(status().isUnauthorized());
         verify(checkout, times(1)).createSession(any());
+    }
+
+    @Test
+    void refreshesStalePublishedDestinationsWithoutOpeningCheckoutOrCallingStripeFromPublicReads() throws Exception {
+        Fixture published = fixture();
+        Fixture restricted = fixture();
+        Fixture hidden = fixture();
+        jdbc.sql("""
+                insert into tier_prices(id,tier_id,creator_id,billing_interval,amount_minor,currency,version_number)
+                select gen_random_uuid(),tier_id,creator_id,'YEARLY',5000,'PLN',1 from tier_prices where id = ?
+                """).param(published.price()).update();
+        jdbc.sql("update users set status = 'BANNED' where id = ?").param(hidden.creator().id()).update();
+        jdbc.sql("""
+                update creator_stripe_accounts set last_synced_at = now() - interval '16 minutes'
+                where stripe_account_id in (?, ?, ?)
+                """).params(published.destination(), restricted.destination(), hidden.destination()).update();
+        when(connect.retrieve(restricted.destination())).thenReturn(Optional.of(new StripeConnectGateway.Account(
+                restricted.destination(), "PL", true, true, true, true, true, 0, 0, 0, true)));
+
+        publicOffers(published).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiers[0].monthlyPrice.checkoutAvailable").value(false))
+                .andExpect(jsonPath("$.tiers[0].yearlyPrice.checkoutAvailable").value(false));
+        verify(connect, never()).retrieve(any());
+
+        connectReconciliation.refreshDueCheckoutDestinations(3);
+        connectReconciliation.refreshDueCheckoutDestinations(3);
+
+        publicOffers(published).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiers[0].monthlyPrice.checkoutAvailable").value(true))
+                .andExpect(jsonPath("$.tiers[0].yearlyPrice.checkoutAvailable").value(true));
+        publicOffers(restricted).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiers[0].monthlyPrice.checkoutAvailable").value(false));
+        verify(connect, times(1)).retrieve(published.destination());
+        verify(connect, times(1)).retrieve(restricted.destination());
+        verify(connect, never()).retrieve(hidden.destination());
+        verify(checkout, never()).createSession(any());
+    }
+
+    private ResultActions publicOffers(Fixture fixture) throws Exception {
+        return mvc.perform(get("/api/v1/creators/{slug}/tiers", creatorSlug(fixture)));
+    }
+
+    private String creatorSlug(Fixture fixture) {
+        return jdbc.sql("select slug from creator_profiles where user_id = ?")
+                .param(fixture.creator().id()).query(String.class).single();
     }
 
     @Test
@@ -154,6 +208,11 @@ class StripeCheckoutIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
         mvc.perform(get("/api/v1/users/me/payments").header(AUTHORIZATION, bearer(fixture.stranger())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+
+        Fixture otherCreator = fixture();
+        write(fixture.buyer(), CHECKOUT, Map.of("tierPriceId", fixture.price())).andExpect(status().isConflict());
+        write(fixture.buyer(), CHECKOUT, Map.of("tierPriceId", otherCreator.price()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     @Test
@@ -242,7 +301,7 @@ class StripeCheckoutIntegrationTest {
         var now = Instant.parse("2026-03-01T10:00:00Z");
         var service = new RecurringInvoiceStripe.ServicePeriod(now, Instant.parse("2026-04-01T10:00:00Z"));
         var failed = new RecurringInvoiceStripe.InvoiceObservation(invoice, "open", "subscription_cycle", "pln",
-                500, 0, 500, "FAILED", service, now, null, now.plusSeconds(3600), null, null);
+                500, 0, 500, "FAILED", service, now, null, now.plusSeconds(3600), null, null, false);
         when(invoices.read(any(), eq(invoice), any())).thenReturn(failed);
         webhook(invoiceEvent("evt_failed" + suffix, id, invoice, providerSubscription, "invoice.payment_failed"))
                 .andExpect(status().isNoContent());
@@ -251,15 +310,15 @@ class StripeCheckoutIntegrationTest {
         assertThat(jdbc.sql("select count(*) from stripe_paid_periods where subscription_id = ?")
                 .param(membershipId).query(Long.class).single()).isZero();
         var proof = new InitialPaymentStripe.VerifiedPayment(new PaymentEvidence.Payment(invoice, "inpay_renewal" + suffix,
-                "pi_renewal" + suffix, "ch_renewal" + suffix, "tr_renewal" + suffix, "fee_renewal" + suffix, 50L, now), true);
+                "pi_renewal" + suffix, "ch_renewal" + suffix, "tr_renewal" + suffix, "fee_renewal" + suffix, 50L, now), FinancialValidity.VALID);
         var paid = new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln",
-                500, 500, 0, "PAID", service, now, now, null, proof, null);
+                500, 500, 0, "PAID", service, now, now, null, proof, null, false);
         when(invoices.read(any(), eq(invoice), eq("invoice.paid"))).thenReturn(paid);
         var samePaymentWithLaterProviderTime = new InitialPaymentStripe.VerifiedPayment(new PaymentEvidence.Payment(invoice,
                 proof.payment().invoicePaymentId(), proof.payment().intentId(), proof.payment().chargeId(),
-                proof.payment().transferId(), proof.payment().applicationFeeId(), 50L, now.plusSeconds(3600)), true);
+                proof.payment().transferId(), proof.payment().applicationFeeId(), 50L, now.plusSeconds(3600)), FinancialValidity.VALID);
         var reread = new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln",
-                500, 500, 0, "PAID", service, now, now, null, samePaymentWithLaterProviderTime, null);
+                500, 500, 0, "PAID", service, now, now, null, samePaymentWithLaterProviderTime, null, false);
         when(invoices.read(any(), eq(invoice), eq("invoice.payment_succeeded"))).thenReturn(reread);
         webhook(invoiceEvent("evt_renewed" + suffix, id, invoice, providerSubscription, "invoice.paid"))
                 .andExpect(status().isNoContent());
@@ -269,10 +328,10 @@ class StripeCheckoutIntegrationTest {
                 .andExpect(status().isNoContent());
         var conflictingCharge = new InitialPaymentStripe.VerifiedPayment(new PaymentEvidence.Payment(invoice,
                 proof.payment().invoicePaymentId(), proof.payment().intentId(), "ch_other" + suffix,
-                proof.payment().transferId(), proof.payment().applicationFeeId(), 50L, now), true);
+                proof.payment().transferId(), proof.payment().applicationFeeId(), 50L, now), FinancialValidity.VALID);
         when(invoices.read(any(), eq(invoice), eq("invoice.finalized"))).thenReturn(
                 new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln",
-                        500, 500, 0, "PAID", service, now, now, null, conflictingCharge, null));
+                        500, 500, 0, "PAID", service, now, now, null, conflictingCharge, null, false));
         webhook(invoiceEvent("evt_conflicting_charge" + suffix, id, invoice, providerSubscription, "invoice.finalized"))
                 .andExpect(status().isServiceUnavailable());
         assertThat(jdbc.sql("select payment_state from stripe_invoices where stripe_invoice_id = ?")
@@ -312,7 +371,7 @@ class StripeCheckoutIntegrationTest {
                     gen_random_uuid(), now() - interval '5 minutes')
                 """).params(UUID.randomUUID(), PLATFORM, event, invoice, id, subscription).update();
         var observation = new RecurringInvoiceStripe.InvoiceObservation(invoice, "open", "subscription_cycle", "pln",
-                500, 0, 500, "FAILED", null, Instant.now(), null, null, null, null);
+                500, 0, 500, "FAILED", null, Instant.now(), null, null, null, null, false);
         when(invoices.read(any(), eq(invoice), eq("invoice.payment_failed"))).thenReturn(observation);
         inbox.recover(PLATFORM, 10);
         assertThat(jdbc.sql("""
@@ -321,6 +380,200 @@ class StripeCheckoutIntegrationTest {
                         """).param(event).query(String.class).single()).isEqualTo("PROCESSED:2:true");
         assertThat(jdbc.sql("select payment_state from stripe_invoices where stripe_invoice_id = ?")
                 .param(invoice).query(String.class).single()).isEqualTo("FAILED");
+    }
+
+    @Test
+    void checksExactPaidBoundariesScopeOriginalTierAndCurrentAccount() throws Exception {
+        Coverage coverage = paidCoverage();
+        var fixture = coverage.fixture();
+        var eligible = Map.of(coverage.creator(), Set.of(coverage.tier()));
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.start().minusMillis(1))).isEmpty();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.start())).isEqualTo(eligible);
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.end().minusMillis(1))).isEqualTo(eligible);
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.end())).isEmpty();
+        assertThat(entitlements.qualifyingTiers(fixture.stranger().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(UUID.randomUUID()), coverage.start())).isEmpty();
+
+        jdbc.sql("update membership_tiers set status='ARCHIVED', archived_at=now() where id=?").param(coverage.tier()).update();
+        jdbc.sql("update tier_prices set retired_at=now() where id=?").param(fixture.price()).update();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.start())).isEqualTo(eligible);
+
+        Instant cancel = coverage.start().plusSeconds(120);
+        jdbc.sql("update stripe_subscriptions set provider_status='past_due', cancel_at_period_end=true, cancel_at=? where checkout_id=?")
+                .params(cancel.atOffset(ZoneOffset.UTC), coverage.checkout()).update();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), cancel.minusMillis(1))).isEqualTo(eligible);
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), cancel)).isEmpty();
+
+        jdbc.sql("update users set status='SUSPENDED', suspended_until=? where id=?")
+                .params(coverage.start().plusSeconds(30).atOffset(ZoneOffset.UTC), fixture.buyer().id()).update();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), coverage.start().plusSeconds(30))).isEqualTo(eligible);
+
+        jdbc.sql("update stripe_subscriptions set reconciliation_status='MISMATCH' where checkout_id=?").param(coverage.checkout()).update();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(coverage.creator()), cancel.minusMillis(1))).isEmpty();
+    }
+
+    @Test
+    void deniesOldUnknownAndSimulatedFinancialEvidence() throws Exception {
+        Coverage coverage = paidCoverage();
+        jdbc.sql("update stripe_invoices set provider_test_clock=true where stripe_invoice_id=?").param(coverage.payment().invoiceId()).update();
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+        jdbc.sql("update stripe_invoices set provider_test_clock=false, financial_validity='UNKNOWN' where stripe_invoice_id=?")
+                .param(coverage.payment().invoiceId()).update();
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+        jdbc.sql("update stripe_invoices set financial_validity='VALID', financial_verified_at=? where stripe_invoice_id=?")
+                .params(coverage.start().minusSeconds(3600).atOffset(ZoneOffset.UTC), coverage.payment().invoiceId()).update();
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+    }
+
+    @Test
+    void leavesUnpaidGapsAndDeniesAnInvoiceWithConflictingPaymentRows() throws Exception {
+        Coverage coverage = paidCoverage();
+        String suffix = compact(coverage.checkout());
+        String subscription = "sub_" + suffix;
+        String invoice = "in_next" + suffix;
+        UUID viewer = coverage.fixture().buyer().id();
+        var creators = List.of(coverage.creator());
+        Instant nextStart = coverage.end().plusSeconds(120);
+        Instant nextEnd = nextStart.plusSeconds(600);
+        var period = new RecurringInvoiceStripe.ServicePeriod(nextStart, nextEnd);
+        when(invoices.read(any(), eq(invoice), eq("invoice.payment_failed"))).thenReturn(
+                new RecurringInvoiceStripe.InvoiceObservation(invoice, "open", "subscription_cycle", "pln", 500, 0, 500,
+                        "FAILED", period, nextStart, null, null, null, null, false));
+        webhook(invoiceEvent("evt_gap_failed" + suffix, coverage.checkout(), invoice, subscription, "invoice.payment_failed"))
+                .andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(viewer, creators, nextStart)).isEmpty();
+
+        var payment = new PaymentEvidence.Payment(invoice, "inpay_next" + suffix, "pi_next" + suffix, "ch_next" + suffix,
+                "tr_next" + suffix, "fee_next" + suffix, 50L, nextStart);
+        when(invoices.read(any(), eq(invoice), eq("invoice.paid"))).thenReturn(
+                new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln", 500, 500, 0,
+                        "PAID", period, nextStart, nextStart, null,
+                        new InitialPaymentStripe.VerifiedPayment(payment, FinancialValidity.VALID), null, false));
+        webhook(invoiceEvent("evt_gap_recovered" + suffix, coverage.checkout(), invoice, subscription, "invoice.paid"))
+                .andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(viewer, creators, coverage.end())).isEmpty();
+        assertThat(entitlements.qualifyingTiers(viewer, creators, nextStart)).containsEntry(coverage.creator(), Set.of(coverage.tier()));
+
+        jdbc.sql("""
+                insert into stripe_recurring_payments(id, invoice_id, environment, platform_account_id, stripe_invoice_payment_id,
+                    stripe_payment_intent_id, stripe_charge_id, amount_minor, currency, paid_at, created_at)
+                select gen_random_uuid(), invoice_id, environment, platform_account_id, ?, ?, ?, amount_minor, currency, paid_at, created_at
+                from stripe_recurring_payments where stripe_invoice_payment_id=?
+                """).params("inpay_conflict" + suffix, "pi_conflict" + suffix, "ch_conflict" + suffix, payment.invoicePaymentId()).update();
+        assertThat(entitlements.qualifyingTiers(viewer, creators, nextStart)).isEmpty();
+    }
+
+    @Test
+    void adjacentAndOverlappingVerifiedPeriodsKeepOneQualifyingTier() throws Exception {
+        Coverage coverage = paidCoverage();
+        Instant nextEnd = coverage.end().plusSeconds(120);
+        Instant overlapStart = coverage.end().plusSeconds(60);
+        Instant overlapEnd = nextEnd.plusSeconds(60);
+        record Renewal(String label, Instant start, Instant end) {}
+        for (var renewal : List.of(new Renewal("adjacent", coverage.end(), nextEnd),
+                new Renewal("overlap", overlapStart, overlapEnd))) {
+            String suffix = renewal.label() + compact(coverage.checkout());
+            String invoice = "in_" + suffix;
+            var payment = new PaymentEvidence.Payment(invoice, "inpay_" + suffix, "pi_" + suffix, "ch_" + suffix,
+                    "tr_" + suffix, "fee_" + suffix, 50L, renewal.start());
+            var period = new RecurringInvoiceStripe.ServicePeriod(renewal.start(), renewal.end());
+            when(invoices.read(any(), eq(invoice), eq("invoice.paid"))).thenReturn(
+                    new RecurringInvoiceStripe.InvoiceObservation(invoice, "paid", "subscription_cycle", "pln", 500, 500, 0,
+                            "PAID", period, renewal.start(), renewal.start(), null,
+                            new InitialPaymentStripe.VerifiedPayment(payment, FinancialValidity.VALID), null, false));
+            webhook(invoiceEvent("evt_" + suffix, coverage.checkout(), invoice, "sub_" + compact(coverage.checkout()), "invoice.paid"))
+                    .andExpect(status().isNoContent());
+        }
+        UUID viewer = coverage.fixture().buyer().id();
+        var creators = List.of(coverage.creator());
+        var eligible = Map.of(coverage.creator(), Set.of(coverage.tier()));
+        assertThat(entitlements.qualifyingTiers(viewer, creators, coverage.end())).isEqualTo(eligible);
+        assertThat(entitlements.qualifyingTiers(viewer, creators, overlapStart)).isEqualTo(eligible);
+        assertThat(entitlements.qualifyingTiers(viewer, creators, nextEnd)).isEqualTo(eligible);
+        assertThat(entitlements.qualifyingTiers(viewer, creators, overlapEnd)).isEmpty();
+    }
+
+    @Test
+    void rechecksSignedAdjustmentsWithoutDeletingPaymentOrCoverage() throws Exception {
+        Coverage coverage = paidCoverage();
+        String suffix = compact(coverage.checkout());
+        String invoice = coverage.payment().invoiceId();
+        when(invoices.read(any(), eq(invoice), eq("charge.dispute.created")))
+                .thenThrow(PaymentProblems.unavailable()).thenReturn(coveredInvoice(coverage, FinancialValidity.DISPUTED));
+        String open = adjustment("evt_open" + suffix, "charge.dispute.created", "dispute", "dp_" + suffix, coverage.payment().chargeId());
+        webhook(open).andExpect(status().isServiceUnavailable());
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+        webhook(open).andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+
+        when(invoices.read(any(), eq(invoice), eq("charge.dispute.closed"))).thenReturn(coveredInvoice(coverage, FinancialValidity.VALID));
+        webhook(adjustment("evt_won" + suffix, "charge.dispute.closed", "dispute", "dp_" + suffix, coverage.payment().chargeId()))
+                .andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start()))
+                .containsEntry(coverage.creator(), Set.of(coverage.tier()));
+
+        when(invoices.read(any(), eq(invoice), eq("charge.refunded")))
+                .thenReturn(coveredInvoice(coverage, FinancialValidity.PARTIALLY_REFUNDED), coveredInvoice(coverage, FinancialValidity.REFUNDED));
+        webhook(adjustment("evt_partial" + suffix, "charge.refunded", "charge", coverage.payment().chargeId(), null))
+                .andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start()))
+                .containsEntry(coverage.creator(), Set.of(coverage.tier()));
+        webhook(adjustment("evt_refunded" + suffix, "charge.refunded", "charge", coverage.payment().chargeId(), null))
+                .andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+
+        when(invoices.read(any(), eq(invoice), eq("transfer.reversed"))).thenReturn(coveredInvoice(coverage, FinancialValidity.REVERSED));
+        webhook(adjustment("evt_reversed" + suffix, "transfer.reversed", "transfer", coverage.payment().transferId(), null))
+                .andExpect(status().isNoContent());
+        assertThat(entitlements.qualifyingTiers(coverage.fixture().buyer().id(), List.of(coverage.creator()), coverage.start())).isEmpty();
+        assertThat(jdbc.sql("select count(*) from stripe_paid_periods p join stripe_invoices i on i.id=p.invoice_id where i.stripe_invoice_id=?")
+                .param(invoice).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from stripe_initial_payments where stripe_invoice_id=?")
+                .param(invoice).query(Long.class).single()).isEqualTo(1);
+    }
+
+    private Coverage paidCoverage() throws Exception {
+        Fixture fixture = fixture();
+        UUID checkoutId = start(fixture);
+        String suffix = compact(checkoutId);
+        String provider = "sub_" + suffix;
+        Instant start = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(30);
+        Instant end = start.plusSeconds(600);
+        var payment = new PaymentEvidence.Payment("in_" + suffix, "inpay_" + suffix, "pi_" + suffix,
+                "ch_" + suffix, "tr_" + suffix, "fee_" + suffix, 50L, start.minusSeconds(60));
+        var firstPayment = new PaymentEvidence.Payment(payment.invoiceId(), payment.invoicePaymentId(), payment.intentId(),
+                payment.chargeId(), null, payment.applicationFeeId(), payment.applicationFeeMinor(), payment.paidAt());
+        when(payments.read(any(), eq(sessionId(checkoutId)), isNull())).thenReturn(Optional.of(new PaymentEvidence(
+                sessionId(checkoutId), "PAYMENT_CONFIRMED", end, new PaymentEvidence.Subscription(provider, "active"), firstPayment)));
+        webhook(event("evt_initial" + suffix, checkoutId, "checkout.session.completed", false)).andExpect(status().isNoContent());
+        UUID creator = jdbc.sql("select creator_id from checkout_sessions where id=?").param(checkoutId).query(UUID.class).single();
+        UUID tier = jdbc.sql("select tier_id from checkout_sessions where id=?").param(checkoutId).query(UUID.class).single();
+        assertThat(entitlements.qualifyingTiers(fixture.buyer().id(), List.of(creator), start)).isEmpty();
+        jdbc.sql("""
+                update stripe_subscriptions set stripe_subscription_item_id=?, lifecycle_synced_at=?, reconciliation_status='SYNCED',
+                    billing_period_start=?, billing_period_end=?, latest_invoice_id=? where checkout_id=?
+                """).params("si_" + suffix, start.minusSeconds(60).atOffset(ZoneOffset.UTC), start.atOffset(ZoneOffset.UTC),
+                end.atOffset(ZoneOffset.UTC), payment.invoiceId(), checkoutId).update();
+        var coverage = new Coverage(fixture, checkoutId, creator, tier, start, end, payment);
+        when(invoices.read(any(), eq(payment.invoiceId()), eq("invoice.paid"))).thenReturn(coveredInvoice(coverage, FinancialValidity.VALID));
+        webhook(invoiceEvent("evt_paid" + suffix, checkoutId, payment.invoiceId(), provider, "invoice.paid")).andExpect(status().isNoContent());
+        assertThat(jdbc.sql("select stripe_transfer_id from stripe_initial_payments where stripe_invoice_id=?")
+                .param(payment.invoiceId()).query(String.class).single()).isEqualTo(payment.transferId());
+        return coverage;
+    }
+
+    private static RecurringInvoiceStripe.InvoiceObservation coveredInvoice(Coverage coverage, FinancialValidity validity) {
+        var payment = coverage.payment();
+        return new RecurringInvoiceStripe.InvoiceObservation(payment.invoiceId(), "paid", "subscription_create", "pln", 500,
+                500, 0, "PAID", new RecurringInvoiceStripe.ServicePeriod(coverage.start(), coverage.end()), payment.paidAt(),
+                payment.paidAt(), null, new InitialPaymentStripe.VerifiedPayment(payment, validity), null, false);
+    }
+
+    private String adjustment(String id, String type, String object, String objectId, String charge) {
+        var payload = charge == null ? Map.of("id", objectId, "object", object) : Map.of("id", objectId, "object", object, "charge", charge);
+        return json.writeValueAsString(Map.of("object", "event", "id", id, "livemode", false, "type", type,
+                "created", Instant.now().getEpochSecond(), "data", Map.of("object", payload)));
     }
 
     private String invoiceEvent(String id, UUID checkout, String invoice, String subscription, String type) {
@@ -417,4 +670,6 @@ class StripeCheckoutIntegrationTest {
     private static String compact(UUID id) { return id.toString().replace("-", ""); }
     private record Identity(UUID id, String token) { }
     private record Fixture(Identity buyer, Identity stranger, Identity creator, UUID price, String destination) { }
+    private record Coverage(Fixture fixture, UUID checkout, UUID creator, UUID tier, Instant start, Instant end,
+                            PaymentEvidence.Payment payment) { }
 }

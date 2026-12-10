@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Button } from '@/components/button';
 import { ConfirmationDialog } from '@/components/confirmation-dialog';
 import { FeedbackMessage } from '@/components/feedback-message';
+import { useAuth } from '@/features/auth/auth-context';
 import {
   PurchaseConfirmation,
   PurchaseOffer,
@@ -143,21 +144,26 @@ export function PublicMembershipSection({
   owner: boolean;
 }) {
   const query = usePublicMemberships(slug);
+  const { state } = useAuth();
   const title = useId();
   const [offer, setOffer] = useState<SelectedOffer>();
-  const eligible = Boolean(
-    query.data?.some(
-      (tier) =>
-        tier.monthlyPrice?.checkoutAvailable ||
-        tier.yearlyPrice?.checkoutAvailable,
-    ),
-  );
   const billing = useMemberships(
     0,
     slug,
     Boolean(query.data?.length) && !owner,
   );
   const membership = billing.data?.items[0];
+  const checkoutUnavailable =
+    query.isSuccess &&
+    query.data.length > 0 &&
+    !owner &&
+    !membership &&
+    (state.status === 'guest' || billing.isFetched) &&
+    !query.data.some(
+      (tier) =>
+        tier.monthlyPrice?.checkoutAvailable ||
+        tier.yearlyPrice?.checkoutAvailable,
+    );
   if (
     query.error instanceof ApiError &&
     [401, 403, 404].includes(query.error.status)
@@ -171,7 +177,9 @@ export function PublicMembershipSection({
     >
       <div className="page-heading">
         <h2 id={title}>Memberships</h2>
-        {!eligible && <p>Membership purchases are not available yet.</p>}
+        {checkoutUnavailable && (
+          <p>Membership purchases are not available yet.</p>
+        )}
       </div>
       <ProfileQueryData
         query={query}

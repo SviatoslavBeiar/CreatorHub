@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
 import { Button } from '@/components/button';
@@ -25,6 +25,7 @@ import { formatMoney } from '@/features/membership/money';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { billingReason } from '@/features/billing/billing-display';
 import { Pagination } from '@/features/billing/subscription-ui';
+import { postReadKey } from '@/features/post/post-queries';
 
 const dates = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -103,6 +104,12 @@ function CheckoutPanel({
   const client = useQueryClient();
   const [expiring, setExpiring] = useState(false);
   const [error, setError] = useState('');
+  const { userId } = action;
+  useEffect(() => {
+    if (checkout.status !== 'PAYMENT_CONFIRMED' || !userId) return;
+    void client.invalidateQueries({ queryKey: billingHistoryKey(userId) });
+    void client.invalidateQueries({ queryKey: postReadKey });
+  }, [checkout.status, client, userId]);
   const terminal = ['PAYMENT_CONFIRMED', 'EXPIRED', 'FAILED'].includes(
     checkout.status,
   );
@@ -112,11 +119,6 @@ function CheckoutPanel({
     await client.cancelQueries({ queryKey: key, exact: true });
     if (!action.isCurrent()) return;
     client.setQueryData(key, status);
-    if (status.status === 'PAYMENT_CONFIRMED') {
-      void client.invalidateQueries({
-        queryKey: billingHistoryKey(action.userId),
-      });
-    }
   }
 
   async function update(kind: 'refresh' | 'expire' | 'resume') {
@@ -144,8 +146,8 @@ function CheckoutPanel({
       </header>
       {checkout.status === 'PAYMENT_CONFIRMED' ? (
         <FeedbackMessage>
-          Your initial Sandbox payment is verified. Premium content access will
-          be available in a later release.
+          Your initial Sandbox payment is verified. CreatorHub checks your paid
+          coverage when you open a premium post.
         </FeedbackMessage>
       ) : !terminal ? (
         <p>
@@ -198,6 +200,11 @@ function CheckoutPanel({
           </>
         )}
         <Link to={`/c/${checkout.creatorSlug}`}>Back to creator</Link>
+        {checkout.status === 'PAYMENT_CONFIRMED' && (
+          <Link to={`/c/${checkout.creatorSlug}/posts`}>
+            Browse creator posts
+          </Link>
+        )}
         <Link to="/settings/payments">Payment history</Link>
       </div>
       {expiring && (

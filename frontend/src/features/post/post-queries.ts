@@ -69,7 +69,7 @@ export function useCreatorPosts(slug: string, page: number, tag = '') {
 
 export function usePublicPost(creatorSlug: string, slug: string) {
   const { state, viewer, store } = usePostIdentity();
-  return useQuery({
+  return useQuery<api.PublicPostDetail>({
     queryKey: [
       ...postDetailKey,
       creatorSlug.toLowerCase(),
@@ -80,6 +80,13 @@ export function usePublicPost(creatorSlug: string, slug: string) {
     gcTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
+    refetchInterval: ({ state: query }) => {
+      const audience = query.data?.audience;
+      return viewer &&
+        (audience === 'MEMBERS_ONLY' || audience === 'SELECTED_TIERS')
+        ? 30_000
+        : false;
+    },
     queryFn: ({ signal }) =>
       viewer
         ? store.authorized((token) =>

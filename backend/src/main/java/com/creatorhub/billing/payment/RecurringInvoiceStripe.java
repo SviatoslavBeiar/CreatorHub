@@ -85,6 +85,8 @@ class RecurringInvoiceStripe {
                         // Keep authoritative invoice facts even when a supported charge cannot yet be verified.
                         retry = problem;
                     }
+                } else {
+                    retry = PaymentProblems.mismatch();
                 }
             } else if (("invoice.payment_failed".equals(eventType) || "invoice.payment_action_required".equals(eventType))
                     && remaining > 0 && "open".equals(invoice.getStatus())) {
@@ -93,7 +95,7 @@ class RecurringInvoiceStripe {
             return new InvoiceObservation(invoiceId, invoice.getStatus(), safeReason(reason), invoice.getCurrency(),
                     due, paid, remaining, paymentState, period, instant(invoice.getCreated()),
                     invoice.getStatusTransitions() == null ? null : instant(invoice.getStatusTransitions().getPaidAt()),
-                    instant(invoice.getNextPaymentAttempt()), proof, retry);
+                    instant(invoice.getNextPaymentAttempt()), proof, retry, invoice.getTestClock() != null);
         } catch (StripeException error) {
             throw unavailable(error);
         } finally {
@@ -157,5 +159,6 @@ class RecurringInvoiceStripe {
 
     record InvoiceObservation(String id, String status, String reason, String currency, long due, long paid, long remaining,
                               String paymentState, ServicePeriod period, Instant createdAt, Instant paidAt,
-                              Instant nextAttemptAt, InitialPaymentStripe.VerifiedPayment proof, ApiProblem retry) { }
+                              Instant nextAttemptAt, InitialPaymentStripe.VerifiedPayment proof, ApiProblem retry,
+                              Boolean providerTestClock) { }
 }

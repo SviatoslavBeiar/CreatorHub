@@ -41,6 +41,7 @@ import {
   Pagination,
 } from '@/features/billing/subscription-ui';
 import { formatMoney } from '@/features/membership/money';
+import { postReadKey } from '@/features/post/post-queries';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 
 function BillingPortalButton() {
@@ -96,8 +97,8 @@ function Memberships({ portalReturn = false }: { portalReturn?: boolean }) {
       <header className="page-heading">
         <h1>My memberships</h1>
         <p>
-          Manage your Stripe Sandbox memberships. Premium content access will be
-          available in a later release.
+          Manage your Stripe Sandbox memberships and review your billing
+          history.
         </p>
         <Link to="/settings/payments">Payment history</Link>
       </header>
@@ -216,6 +217,7 @@ function MembershipManagement({ membership }: { membership: Membership }) {
         await client.cancelQueries({ queryKey: key, exact: true });
         if (!action.isCurrent()) return;
         client.setQueryData(key, confirmed);
+        void client.invalidateQueries({ queryKey: postReadKey });
         void client.invalidateQueries({
           queryKey: membershipListKey(action.userId),
         });
@@ -327,6 +329,7 @@ function MembershipManagement({ membership }: { membership: Membership }) {
               const key = membershipKey(action.userId, id);
               await client.invalidateQueries({ queryKey: key, exact: true });
               if (!action.isCurrent()) return;
+              void client.invalidateQueries({ queryKey: postReadKey });
               const current = client.getQueryData<Membership>(key);
               const confirmed =
                 current?.syncStatus === 'SYNCED' &&

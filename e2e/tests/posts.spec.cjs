@@ -197,7 +197,7 @@ test('real post Studio, public timeline, audience access and following feed', as
       await locked(await reader.request.get(path, { headers: bearer(viewerToken) }), paidBody);
     }
     await reader.goto(`${timeline}/${paid.slug}`);
-    await expect(reader.getByText('Paid membership access is not available yet.', { exact: true })).toBeVisible();
+    await expect(reader.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
     await expect(reader.getByText(paidBody, { exact: true })).toHaveCount(0);
     await expect(reader.getByRole('button', { name: /purchase|subscribe/i })).toHaveCount(0);
     const otherSlug = await onboard(reader, viewerToken, viewer, 'Another Creator Studio');

@@ -1,6 +1,7 @@
 package com.creatorhub.billing.payment;
 
 import com.creatorhub.billing.checkout.StripeCheckoutSettings;
+import com.creatorhub.billing.connect.ConnectReconciliation;
 import com.creatorhub.billing.connect.StripeConnectSettings;
 import com.creatorhub.billing.subscription.SubscriptionLifecycle;
 import com.creatorhub.shared.exception.ApiProblem;
@@ -24,6 +25,7 @@ class BillingRecoveryJob {
     private final RecurringInvoiceStore invoices;
     private final RecurringBillingReconciliation recurring;
     private final SubscriptionLifecycle lifecycle;
+    private final ConnectReconciliation connect;
     private final StripeCheckoutSettings config;
     private final StripeConnectSettings identity;
     private final JdbcClient jdbc;
@@ -33,7 +35,8 @@ class BillingRecoveryJob {
     private final int batchSize;
 
     BillingRecoveryJob(PlatformPaymentInbox inbox, RecurringInvoiceStore invoices, RecurringBillingReconciliation recurring,
-                       SubscriptionLifecycle lifecycle, StripeCheckoutSettings config, StripeConnectSettings identity,
+                       SubscriptionLifecycle lifecycle, ConnectReconciliation connect, StripeCheckoutSettings config,
+                       StripeConnectSettings identity,
                        JdbcClient jdbc, Clock clock,
                        @Value("${creatorhub.stripe.reconciliation.enabled:false}") boolean enabled,
                        @Value("${creatorhub.stripe.reconciliation.stale-after:15m}") Duration staleAfter,
@@ -42,6 +45,7 @@ class BillingRecoveryJob {
         this.invoices = invoices;
         this.recurring = recurring;
         this.lifecycle = lifecycle;
+        this.connect = connect;
         this.config = config;
         this.identity = identity;
         this.jdbc = jdbc;
@@ -75,6 +79,7 @@ class BillingRecoveryJob {
                 LOG.warn("Stripe billing reconciliation remains pending (checkout={}, reason={})", checkout, problem.code());
             }
         }
+        connect.refreshDueCheckoutDestinations(batchSize);
     }
 
     private List<UUID> pendingMutations() {

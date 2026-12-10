@@ -17,6 +17,7 @@ import type { Account } from '@/features/auth/auth-api';
 import { AuthProvider } from '@/features/auth/auth-provider';
 import { createAuthStore } from '@/features/auth/auth-store';
 import { PublicMembershipSection } from '@/features/membership/membership-ui';
+import { postReadKey } from '@/features/post/post-queries';
 import {
   redirectToCheckout,
   validateCheckoutLink,
@@ -89,6 +90,7 @@ function boot(
   path: string,
   user: Account | null = viewer,
   publicOffer = false,
+  owner = false,
 ) {
   const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://127.0.0.1:3000');
@@ -123,7 +125,7 @@ function boot(
               <PublicMembershipSection
                 slug="creator-fixture"
                 creatorName="Creator Fixture"
-                owner={false}
+                owner={owner}
               />
             ),
           },
@@ -166,7 +168,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function offered(amountMinor: number) {
+function offered(amountMinor: number, checkoutAvailable = true) {
   return Response.json({
     tiers: [
       {
@@ -175,7 +177,7 @@ function offered(amountMinor: number) {
         description: 'Supports the creator',
         sortOrder: 0,
         benefits: [],
-        monthlyPrice: { ...offer, amountMinor },
+        monthlyPrice: { ...offer, amountMinor, checkoutAvailable },
         yearlyPrice: null,
         annualSavingsPercent: null,
       },
@@ -184,6 +186,61 @@ function offered(amountMinor: number) {
 }
 
 describe('Sandbox membership checkout', () => {
+  it('only shows an unavailable notice after actual unavailable offers load', async () => {
+    let settle!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    boot(
+      async () => {
+        await pending;
+        return offered(open.amountMinor, false);
+      },
+      '/c/creator-fixture',
+      null,
+      true,
+    );
+    expect(
+      screen.queryByText('Membership purchases are not available yet.'),
+    ).toBeNull();
+    settle();
+    expect(
+      await screen.findByText('Membership purchases are not available yet.'),
+    ).not.toBeNull();
+    expect(screen.getByText('Checkout unavailable.')).not.toBeNull();
+    expect(screen.queryByRole('link', { name: 'Sign in to join' })).toBeNull();
+  });
+
+  it('lets a guest sign in for a ready offer', async () => {
+    boot(() => offered(open.amountMinor), '/c/creator-fixture', null, true);
+    expect(
+      await screen.findByRole('link', { name: 'Sign in to join' }),
+    ).not.toBeNull();
+    expect(
+      screen.queryByText('Membership purchases are not available yet.'),
+    ).toBeNull();
+  });
+
+  it('explains why the owner cannot buy without showing a platform warning', async () => {
+    boot(
+      () => offered(open.amountMinor, false),
+      '/c/creator-fixture',
+      viewer,
+      true,
+      true,
+    );
+    expect(
+      await screen.findByText('You own this creator page.'),
+    ).not.toBeNull();
+    expect(screen.queryByText('Checkout unavailable.')).toBeNull();
+    expect(
+      screen.queryByText('Membership purchases are not available yet.'),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Join membership' }),
+    ).toBeNull();
+  });
+
   it('confirms exact recurring terms and submits only the immutable local price', async () => {
     let settle!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => {
@@ -271,15 +328,17 @@ describe('Sandbox membership checkout', () => {
   });
 
   it('ignores claimed browser payment success and reads owner status before confirming', async () => {
-    const { fetcher } = boot(
+    const { fetcher, client } = boot(
       (url) =>
         url.pathname.endsWith('/refresh')
           ? Response.json(confirmed)
           : Response.json(open),
       `/checkout/success?checkoutId=${id}&status=paid`,
     );
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
     await screen.findByRole('heading', { name: 'Checkout open' });
     expect(screen.queryByText('Payment confirmed')).toBeNull();
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: postReadKey });
     expect(
       fetcher.mock.calls.some(
         ([url]) => url.endsWith('/refresh') && url.includes(sessions),
@@ -287,9 +346,15 @@ describe('Sandbox membership checkout', () => {
     ).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
     await screen.findByRole('heading', { name: 'Payment confirmed' });
+    expect(screen.getByText(/checks your paid coverage/i)).toBeTruthy();
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: postReadKey }),
+    );
     expect(
-      screen.getByText(/premium content access will be available/i),
-    ).toBeTruthy();
+      screen
+        .getByRole('link', { name: 'Browse creator posts' })
+        .getAttribute('href'),
+    ).toBe('/c/creator-fixture/posts');
   });
 
   it('keeps an open checkout on cancel and confirms explicit expiration with Stripe', async () => {
@@ -468,9 +533,7 @@ describe('subscriber lifecycle', () => {
     expect(screen.getByText(/39\.00.*Monthly/)).not.toBeNull();
     expect(screen.getByText(/175\.00.*Yearly/)).not.toBeNull();
     expect(document.querySelector(`time[datetime="${end}"]`)).not.toBeNull();
-    expect(
-      screen.getByText(/Premium content access will be available/),
-    ).not.toBeNull();
+    expect(screen.getByText(/review your billing history/)).not.toBeNull();
   });
 
   it('schedules cancellation once and resumes it on the same membership', async () => {
@@ -693,7 +756,7 @@ describe('subscriber lifecycle', () => {
             size: 1,
           });
         }
-        return offered(3900);
+        return offered(3900, false);
       },
       '/c/creator-fixture',
       viewer,
@@ -706,6 +769,44 @@ describe('subscriber lifecycle', () => {
       `/settings/memberships/${membershipId}`,
     );
     expect(screen.getByText('Cancellation scheduled')).not.toBeNull();
+    expect(
+      screen.queryByText('Membership purchases are not available yet.'),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Join membership' }),
+    ).toBeNull();
+  });
+
+  it('sends a subscriber with a failed payment to recovery even if new purchases are unavailable', async () => {
+    boot(
+      (url) =>
+        url.pathname === memberships
+          ? Response.json({
+              items: [
+                {
+                  ...billing,
+                  subscriptionStatus: 'past_due',
+                  latestInvoicePaymentState: 'FAILED',
+                },
+              ],
+              total: 1,
+              page: 0,
+              size: 1,
+            })
+          : offered(3900, false),
+      '/c/creator-fixture',
+      viewer,
+      true,
+    );
+    const recovery = await screen.findByRole('link', {
+      name: 'Resolve payment issue',
+    });
+    expect(recovery.getAttribute('href')).toBe(
+      `/settings/memberships/${membershipId}`,
+    );
+    expect(
+      screen.queryByText('Membership purchases are not available yet.'),
+    ).toBeNull();
     expect(
       screen.queryByRole('button', { name: 'Join membership' }),
     ).toBeNull();

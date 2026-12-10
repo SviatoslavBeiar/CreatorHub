@@ -2,10 +2,16 @@ import { Link, useParams, useSearchParams } from 'react-router';
 
 import { PublicLayout } from '@/components/public-layout';
 import { useAuth } from '@/features/auth/auth-context';
+import {
+  membershipNeedsPayment,
+  pendingMembershipCheckout,
+} from '@/features/billing/billing-display';
+import { useMemberships } from '@/features/billing/subscription-queries';
 import { useOwnCreator } from '@/features/creator/creator-queries';
 import { CreatorPagination } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
 import { PostAttachments } from '@/features/media/media-delivery';
+import { usePublicMemberships } from '@/features/membership/membership-queries';
 import type { PublicPostDetail } from '@/features/post/post-api';
 import {
   PostAuthor,
@@ -119,12 +125,100 @@ export function CreatorTimelinePage() {
   );
 }
 
+function LockedMembership({ post }: { post: PublicPostDetail }) {
+  const { state } = useAuth();
+  const membershipQuery = useMemberships(0, post.creator.slug);
+  const membership = membershipQuery.data?.items[0];
+  const checkout = membership && pendingMembershipCheckout(membership);
+  const offers = usePublicMemberships(
+    post.creator.slug,
+    state.status === 'authenticated' &&
+      membershipQuery.isSuccess &&
+      !membership,
+  );
+  const selected = post.audience === 'SELECTED_TIERS';
+  const creatorPath = `/c/${encodeURIComponent(post.creator.slug)}`;
+  const available = offers.data?.some(
+    (tier) =>
+      (!selected ||
+        post.requiredTiers.some((required) => required.id === tier.id)) &&
+      (tier.monthlyPrice?.checkoutAvailable ||
+        tier.yearlyPrice?.checkoutAvailable),
+  );
+
+  return (
+    <>
+      <p>
+        {selected
+          ? 'A paid membership in one of the selected tiers is required.'
+          : 'A current paid membership with this creator is required.'}
+      </p>
+      {selected && post.requiredTiers.length > 0 && (
+        <ul aria-label="Qualifying published tiers">
+          {post.requiredTiers.map((tier) => (
+            <li key={tier.id}>{tier.name}</li>
+          ))}
+        </ul>
+      )}
+      {state.status === 'guest' ? (
+        <Link
+          className="button button-primary justify-self-start"
+          to="/login"
+          state={{
+            callback: `${creatorPath}/posts/${encodeURIComponent(post.slug)}`,
+          }}
+        >
+          Sign in to view
+        </Link>
+      ) : checkout ? (
+        <>
+          <p>
+            CreatorHub is waiting for verified payment and current paid
+            coverage.
+          </p>
+          <Link className="text-link" to={checkout}>
+            View checkout
+          </Link>
+        </>
+      ) : membership ? (
+        <>
+          <p>
+            {membershipNeedsPayment(membership)
+              ? 'Review your payment status and update your payment method if needed.'
+              : 'Review your plan and verified coverage. A membership may cover a different tier or billing period.'}
+          </p>
+          <Link
+            className="text-link"
+            to={`/settings/memberships/${membership.id}`}
+          >
+            {membershipNeedsPayment(membership)
+              ? 'Resolve payment issue'
+              : 'Manage membership'}
+          </Link>
+        </>
+      ) : state.status !== 'authenticated' || membershipQuery.isError ? (
+        <Link className="text-link" to="/settings/memberships">
+          Check your memberships
+        </Link>
+      ) : membershipQuery.isPending || offers.isPending ? (
+        <p role="status">Checking membership options…</p>
+      ) : available ? (
+        <Link className="text-link" to={`${creatorPath}#creator-memberships`}>
+          Choose membership
+        </Link>
+      ) : (
+        <p>No qualifying membership is available for purchase.</p>
+      )}
+    </>
+  );
+}
+
 function Reader({
   post,
-  checking,
+  recheckAccess,
 }: {
   post: PublicPostDetail;
-  checking: boolean;
+  recheckAccess: () => void;
 }) {
   const { state } = useAuth();
   const own = useOwnCreator(post.audience === 'FOLLOWERS_ONLY');
@@ -170,33 +264,17 @@ function Reader({
               )}
             </>
           ) : (
-            <>
-              <p>Paid membership access is not available yet.</p>
-              <Link
-                className="text-link"
-                to={`${creatorPath}#creator-memberships`}
-              >
-                View creator memberships
-              </Link>
-            </>
+            <LockedMembership post={post} />
           )}
         </section>
       ) : (
         <>
-          {checking && post.audience !== 'PUBLIC' ? (
-            <p role="status">Checking post access…</p>
-          ) : (
-            <>
-              <RichTextRenderer content={post.content} />
-              <PostAttachments
-                attachments={post.attachments}
-                publicPost={{
-                  creatorSlug: post.creator.slug,
-                  postSlug: post.slug,
-                }}
-              />
-            </>
-          )}
+          <RichTextRenderer content={post.content} />
+          <PostAttachments
+            attachments={post.attachments}
+            publicPost={{ creatorSlug: post.creator.slug, postSlug: post.slug }}
+            onAccessDenied={recheckAccess}
+          />
           {followerAudience && canFollow && (
             <FollowButton slug={post.creator.slug} following={post.following} />
           )}
@@ -225,7 +303,12 @@ export function PublicPostPage() {
           loading="Loading post…"
           formatFailure={postError}
         >
-          {(post) => <Reader post={post} checking={query.isRefetching} />}
+          {(post) => (
+            <Reader
+              post={post}
+              recheckAccess={() => void query.refetch({ cancelRefetch: false })}
+            />
+          )}
         </ProfileQueryData>
       )}
     </ReaderLayout>

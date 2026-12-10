@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.creatorhub.medialibrary.MediaDelivery;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +30,7 @@ class PostMediaController {
     MediaDelivery.Grant access(@AuthenticationPrincipal Jwt jwt, @PathVariable String creatorSlug,
                                @PathVariable String postSlug, @PathVariable UUID attachmentId,
                                @RequestParam(defaultValue = "original") String variant, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
         UUID user = jwt == null ? null : UUID.fromString(jwt.getSubject());
         UUID session = jwt == null ? null : UUID.fromString(jwt.getClaimAsString("sid"));
         boolean thumbnail = switch (variant) {
@@ -46,10 +48,16 @@ class PostMediaController {
     }
 
     @GetMapping({"/content", "/thumbnail"})
-    void content(@PathVariable String creatorSlug, @PathVariable String postSlug, @PathVariable UUID attachmentId,
+    void content(@AuthenticationPrincipal Jwt jwt, @PathVariable String creatorSlug, @PathVariable String postSlug,
+                 @PathVariable UUID attachmentId,
                  HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
         String path = request.getRequestURI();
         var identity = delivery.identity(path, request);
+        if (jwt != null && (!UUID.fromString(jwt.getSubject()).equals(identity.userId())
+                || !UUID.fromString(jwt.getClaimAsString("sid")).equals(identity.sessionId()))) {
+            throw PostModels.missing();
+        }
         var asset = posts.authorizeAttachment(identity.userId(), identity.sessionId(), creatorSlug, postSlug, attachmentId);
         delivery.deliver(asset, path.endsWith("/thumbnail"), request, response);
     }

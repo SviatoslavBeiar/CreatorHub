@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.11.0
+  version: 0.12.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -3418,6 +3418,16 @@ components:
         - slug
         - displayName
         - avatarUrl
+    PublicRequiredTiers:
+      type: array
+      description: Published required tiers safe for public display. Historical or unavailable tiers may still qualify through their original membership evidence.
+      items:
+        type: object
+        additionalProperties: false
+        required: [id, name]
+        properties:
+          id: {type: string, format: uuid}
+          name: {type: string}
     PublicPostSummary:
       type: object
       properties:
@@ -3445,6 +3455,7 @@ components:
             - FULL_ACCESS
             - LOCKED
         following: {type: boolean}
+        requiredTiers: {$ref: '#/components/schemas/PublicRequiredTiers'}
       required:
         - id
         - title
@@ -3493,6 +3504,7 @@ components:
         creator: {$ref: '#/components/schemas/PostCreatorSummary'}
         access: {const: FULL_ACCESS}
         following: {type: boolean}
+        requiredTiers: {$ref: '#/components/schemas/PublicRequiredTiers'}
         content:
           type: array
           items: {$ref: '#/components/schemas/PostBlock'}
@@ -3538,6 +3550,7 @@ components:
         creator: {$ref: '#/components/schemas/PostCreatorSummary'}
         access: {const: LOCKED}
         following: {type: boolean}
+        requiredTiers: {$ref: '#/components/schemas/PublicRequiredTiers'}
       required:
         - id
         - title
