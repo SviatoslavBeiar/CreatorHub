@@ -13,6 +13,15 @@ export function membershipNeedsPayment(membership: Membership) {
   );
 }
 
+export function pendingMembershipCheckout(membership: Membership) {
+  return membership.checkoutId &&
+    ['CREATING', 'OPEN', 'PROCESSING', 'REQUIRES_RECONCILIATION'].includes(
+      membership.status,
+    )
+    ? `/checkout/success?checkoutId=${membership.checkoutId}`
+    : undefined;
+}
+
 export function membershipLabel(membership: Membership) {
   switch (membership.subscriptionStatus) {
     case 'canceled':

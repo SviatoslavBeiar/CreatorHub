@@ -1,6 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const { createHmac, randomUUID } = require('node:crypto');
-const { signIn, verifiedAccount } = require('../fixtures/account.cjs');
+const { readFile } = require('node:fs/promises');
+const path = require('node:path');
+const { imageFixture, signIn, verifiedAccount } = require('../fixtures/account.cjs');
 
 const origin = 'http://127.0.0.1:3300';
 const api = '/api/v1';
@@ -8,6 +10,26 @@ const tiers = api + '/creators/me/tiers';
 const monetization = api + '/creators/me/monetization';
 const checkouts = api + '/billing/checkout/sessions';
 const secret = process.env.STRIPE_PLATFORM_WEBHOOK_SECRET;
+const ownerPosts = api + '/creators/me/posts';
+const premiumBody = 'This synthetic premium article is available after verified payment.';
+const documentBytes = Buffer.from('Synthetic premium document.\n');
+
+function audioFixture() {
+  const buffer = Buffer.alloc(8044, 128);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(8000, 24);
+  buffer.writeUInt32LE(8000, 28);
+  buffer.writeUInt16LE(1, 32);
+  buffer.writeUInt16LE(8, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(buffer.length - 44, 40);
+  return buffer;
+}
 
 async function write(request, path, token, data, method = 'POST') {
   const csrf = await request.get(api + '/auth/csrf');
@@ -19,21 +41,11 @@ async function write(request, path, token, data, method = 'POST') {
   });
 }
 
-async function confirmPayment(request, session, id) {
+async function deliverPaymentEvent(request, type, object) {
   const created = Math.floor(Date.now() / 1000);
   const data = JSON.stringify({
-    id: 'evt_' + randomUUID().replaceAll('-', ''),
-    object: 'event',
-    livemode: false,
-    created,
-    type: 'checkout.session.completed',
-    data: { object: {
-      object: 'checkout.session',
-      id: session,
-      subscription: 'sub_' + id.replaceAll('-', ''),
-      client_reference_id: id,
-      metadata: { creatorhub_checkout_id: id },
-    } },
+    id: 'evt_' + randomUUID().replaceAll('-', ''), object: 'event', livemode: false, created, type,
+    data: { object },
   });
   const digest = createHmac('sha256', secret).update(created + '.' + data).digest('hex');
   for (let delivery = 0; delivery < 2; delivery++) {
@@ -45,9 +57,67 @@ async function confirmPayment(request, session, id) {
   }
 }
 
-test('recurring Sandbox offers, hosted redirect, payment history and checkout cancellation', async ({ page, browser, request }) => {
+async function confirmPayment(request, session, id, afterCheckout = async () => {}) {
+  const key = id.replaceAll('-', '');
+  const subscription = 'sub_' + key;
+  const metadata = { creatorhub_checkout_id: id };
+  for (const [type, object] of [
+    ['checkout.session.completed', { object: 'checkout.session', id: session, subscription, client_reference_id: id, metadata }],
+    ['invoice.paid', { object: 'invoice', id: 'in_' + key, billing_reason: 'subscription_create',
+      parent: { subscription_details: { subscription, metadata } } }],
+  ]) {
+    await deliverPaymentEvent(request, type, object);
+    if (type === 'checkout.session.completed') await afterCheckout();
+  }
+}
+
+async function premiumPost(page, token, slug, title, audience, tierIds = [], media = false) {
+  const created = await write(page.request, ownerPosts, token, {
+    title, audience, tierIds, teaser: 'The creator shares this preview publicly.',
+    content: [{ type: 'paragraph', spans: [{ text: premiumBody }] }],
+  });
+  expect(created.status()).toBe(201);
+  let post = await created.json();
+  if (media) {
+    const video = await readFile(path.resolve(__dirname, '../../backend/src/test/resources/media/synthetic-vp8.webm.b64'), 'utf8');
+    const attachments = [];
+    for (const [category, file] of [
+      ['IMAGE', await imageFixture(page, 80, 60, '#75465a')],
+      ['VIDEO', { name: 'premium-video.webm', mimeType: 'video/webm', buffer: Buffer.from(video, 'base64') }],
+      ['AUDIO', { name: 'premium-audio.wav', mimeType: 'audio/wav', buffer: audioFixture() }],
+      ['DOCUMENT', { name: 'premium-notes.txt', mimeType: 'text/plain', buffer: documentBytes }],
+    ]) {
+      const csrf = await page.request.get(api + '/auth/csrf');
+      const upload = await page.request.post(api + '/creators/me/media', {
+        multipart: { category, file },
+        headers: { Origin: origin, Authorization: 'Bearer ' + token, 'X-XSRF-TOKEN': (await csrf.json()).token },
+      });
+      expect(upload.status()).toBe(201);
+      attachments.push({ mediaId: (await upload.json()).id, caption: 'Synthetic premium media', altText: 'Premium illustration' });
+    }
+    const saved = await write(page.request, `${ownerPosts}/${post.id}/attachments`, token,
+      { version: post.version, attachments }, 'PUT');
+    expect(saved.status()).toBe(200);
+    post = { ...post, ...await saved.json() };
+  }
+  const published = await write(page.request, `${ownerPosts}/${post.id}/publish?version=${post.version}`, token);
+  expect(published.status()).toBe(200);
+  post = await published.json();
+  return { ...post, api: `${api}/creators/${slug}/posts/${post.slug}`, page: `/c/${slug}/posts/${post.slug}` };
+}
+
+async function expectLocked(response) {
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toContain('no-store');
+  const post = await response.json();
+  expect(post.access).toBe('LOCKED');
+  expect(post).not.toHaveProperty('content');
+  expect(post).not.toHaveProperty('attachments');
+}
+
+test('checkout, current paid audiences, private media and revocation', async ({ page, browser, request }) => {
   test.skip(!secret, 'Start the isolated Stripe checkout harness');
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
   const creator = await verifiedAccount(page, request, 'Checkout Browser Creator');
   const firstToken = await signIn(page, creator);
   const slug = creator.username.replaceAll('_', '-') + '-billing';
@@ -95,6 +165,10 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
     new URL(response.url()).pathname === tiers + '/' + tier + '/publish' && response.request().method() === 'POST');
   await page.getByRole('dialog').getByRole('button', { name: 'Publish tier', exact: true }).click();
   expect((await published).ok()).toBe(true);
+  const membersPost = await premiumPost(page, owner, slug, 'Members only browser article', 'MEMBERS_ONLY', [], true);
+  const selectedPost = await premiumPost(page, owner, slug, 'Selected tier browser article', 'SELECTED_TIERS', [tier]);
+  await expectLocked(await request.get(membersPost.api));
+  await expectLocked(await request.get(selectedPost.api));
 
   const monthly = await browser.newContext({ baseURL: origin });
   const annual = await browser.newContext({ baseURL: origin, colorScheme: 'dark', viewport: { width: 390, height: 844 } });
@@ -112,7 +186,9 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
         }
       });
       const account = await verifiedAccount(subscriber, request, 'Checkout ' + interval + ' Subscriber');
-      await signIn(subscriber, account);
+      const buyer = await signIn(subscriber, account);
+      const buyerHeaders = { Authorization: 'Bearer ' + buyer };
+      await expectLocked(await subscriber.request.get(selectedPost.api, { headers: buyerHeaders }));
       await subscriber.goto('/c/' + slug);
       await subscriber.getByRole('button', { name: interval, exact: true }).click();
       await subscriber.getByRole('button', { name: 'Join membership', exact: true }).click();
@@ -132,8 +208,15 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
       if (interval === 'Monthly') {
         await subscriber.goto('/checkout/success?checkoutId=' + checkout.id);
         await expect(subscriber.getByText('Payment confirmed', { exact: true })).toHaveCount(0);
-        await confirmPayment(request, session, checkout.id);
+        await confirmPayment(request, session, checkout.id, async () => {
+          await expectLocked(await subscriber.request.get(membersPost.api, { headers: buyerHeaders }));
+        });
         await expect(subscriber.getByText('Payment confirmed', { exact: true })).toBeVisible();
+        for (const post of [membersPost, selectedPost]) {
+          const response = await subscriber.request.get(post.api, { headers: buyerHeaders });
+          expect(response.status()).toBe(200);
+          expect((await response.json()).access).toBe('FULL_ACCESS');
+        }
         await subscriber.getByRole('region', { name: 'Checkout status' })
           .getByRole('link', { name: 'Payment history', exact: true }).click();
         await expect(subscriber.getByRole('heading', { name: 'Checkout Browser Tier', exact: true })).toBeVisible();
@@ -141,7 +224,15 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
         await expect(subscriber.getByRole('heading', { name: 'Checkout Browser Tier', exact: true })).toBeVisible();
         const membershipLink = subscriber.getByRole('link', { name: 'Manage membership', exact: true });
         const membershipPath = await membershipLink.getAttribute('href');
-        const details = origin + api + '/users/me/memberships/' + membershipPath.split('/').at(-1);
+        const detailPath = api + '/users/me/memberships/' + membershipPath.split('/').at(-1);
+        const details = origin + detailPath;
+        const scheduled = await write(subscriber.request, detailPath + '/cancel', buyer);
+        expect(scheduled.status()).toBe(200);
+        expect((await scheduled.json()).cancelAtPeriodEnd).toBe(true);
+        expect((await (await subscriber.request.get(membersPost.api, { headers: buyerHeaders })).json()).access).toBe('FULL_ACCESS');
+        const resumed = await write(subscriber.request, detailPath + '/resume', buyer);
+        expect(resumed.status()).toBe(200);
+        expect((await resumed.json()).cancelAtPeriodEnd).toBe(false);
         let resumeRequests = 0;
         await subscriber.route(details, async (route) => {
           const response = await route.fetch();
@@ -167,6 +258,46 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
         expect(resumeRequests).toBe(1);
         expect(errors).toContain('503 ' + new URL(details + '/resume').pathname);
         errors.splice(errors.indexOf('503 ' + new URL(details + '/resume').pathname), 1);
+        await subscriber.goto(membersPost.page);
+        await expect(subscriber.getByText(premiumBody, { exact: true })).toBeVisible();
+        const image = subscriber.getByRole('img', { name: 'Premium illustration' });
+        await expect.poll(() => image.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+        const video = subscriber.locator('video');
+        await expect.poll(() => video.evaluate((player) => player.readyState)).toBeGreaterThanOrEqual(1);
+        const audio = subscriber.locator('audio');
+        await expect.poll(() => audio.evaluate((player) => player.readyState)).toBeGreaterThanOrEqual(1);
+        await audio.evaluate(async (player) => { await player.play(); player.pause(); });
+        const videoUrl = await video.getAttribute('src');
+        const range = { headers: { Range: 'bytes=0-31' } };
+        expect((await subscriber.request.get(videoUrl, range)).status()).toBe(206);
+        expect((await request.get(videoUrl, range)).status()).toBe(404);
+        const download = subscriber.waitForEvent('download');
+        await subscriber.getByRole('button', { name: 'Download premium-notes.txt', exact: true }).click();
+        expect(await readFile(await (await download).path())).toEqual(documentBytes);
+        const withdrawn = await write(page.request, `${ownerPosts}/${membersPost.id}/unpublish?version=${membersPost.version}`, owner);
+        expect(withdrawn.status()).toBe(200);
+        expect((await subscriber.request.get(videoUrl, range)).status()).toBe(404);
+        const publishedAgain = await write(page.request,
+          `${ownerPosts}/${membersPost.id}/publish?version=${(await withdrawn.json()).version}`, owner);
+        expect(publishedAgain.status()).toBe(200);
+        await subscriber.goto('/dashboard');
+        await subscriber.getByRole('button', { name: 'Account menu' }).click();
+        const signedOut = subscriber.waitForResponse((response) => new URL(response.url()).pathname === api + '/auth/logout');
+        await subscriber.getByRole('button', { name: 'Sign out', exact: true }).click();
+        expect((await signedOut).status()).toBe(204);
+        await expect(subscriber).toHaveURL(/\/login$/);
+        const replacement = await verifiedAccount(subscriber, request, 'Nonmember cache isolation fixture');
+        await signIn(subscriber, replacement);
+        const protectedRequests = [];
+        subscriber.on('request', (outgoing) => {
+          if (new URL(outgoing.url()).pathname.includes(membersPost.api + '/media/')) protectedRequests.push(outgoing);
+        });
+        await subscriber.goto(membersPost.page);
+        await expect(subscriber.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
+        await expect(subscriber.getByText(premiumBody, { exact: true })).toHaveCount(0);
+        await expect(subscriber.locator('video, audio')).toHaveCount(0);
+        expect(protectedRequests).toHaveLength(0);
+        expect((await subscriber.request.get(videoUrl, range)).status()).toBe(404);
       } else {
         const callback = '/checkout/cancel?checkoutId=' + checkout.id;
         await subscriber.goto(callback);
@@ -180,6 +311,57 @@ test('recurring Sandbox offers, hosted redirect, payment history and checkout ca
       }
       expect(errors).toEqual([]);
     }
+    const higherTier = await write(page.request, tiers, owner, {
+      name: 'Checkout Higher Browser Tier', description: 'Separate tier for authorization isolation',
+    });
+    expect(higherTier.status()).toBe(201);
+    const higherTierId = (await higherTier.json()).id;
+    const higherPrice = await write(page.request, `${tiers}/${higherTierId}/prices/monthly`, owner, {
+      amountMinor: 3500, currency: 'PLN', expectedCurrentPriceId: null,
+    }, 'PUT');
+    expect(higherPrice.status()).toBe(200);
+    expect((await write(page.request, `${tiers}/${higherTierId}/publish`, owner)).status()).toBe(200);
+    const other = await browser.newContext({ baseURL: origin });
+    try {
+      const higherMemberPage = await other.newPage();
+      const higherAccount = await verifiedAccount(higherMemberPage, request, 'Higher tier subscriber');
+      const higherToken = await signIn(higherMemberPage, higherAccount);
+      const price = (await higherPrice.json()).prices.find((offer) => offer.billingInterval === 'MONTHLY' && !offer.retiredAt).id;
+      const started = await write(higherMemberPage.request, checkouts, higherToken, { tierPriceId: price });
+      expect(started.status()).toBe(200);
+      const checkout = await started.json();
+      await confirmPayment(request, new URL(checkout.url).pathname.split('/').at(-1), checkout.id);
+      const higherHeaders = { Authorization: 'Bearer ' + higherToken };
+      await higherMemberPage.goto(membersPost.page);
+      await expect(higherMemberPage.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
+      await expectLocked(await higherMemberPage.request.get(membersPost.api, { headers: higherHeaders }));
+
+      const membershipList = api + '/users/me/memberships';
+      const memberships = await higherMemberPage.request.get(membershipList, { headers: higherHeaders });
+      expect(memberships.status()).toBe(200);
+      const membership = (await memberships.json()).items.find((item) => item.checkoutId === checkout.id);
+      const invoices = async () => {
+        const response = await higherMemberPage.request.get(`${membershipList}/${membership.id}/invoices`, { headers: higherHeaders });
+        expect(response.status()).toBe(200);
+        return (await response.json()).items;
+      };
+      const renewedKey = checkout.id.replaceAll('-', '');
+      const renewal = { object: 'invoice', id: 'in_renewal' + renewedKey, billing_reason: 'subscription_cycle',
+        parent: { subscription_details: { subscription: 'sub_' + renewedKey, metadata: { creatorhub_checkout_id: checkout.id } } } };
+      await deliverPaymentEvent(request, 'invoice.payment_failed', renewal);
+      const failedRenewal = (await invoices()).filter((invoice) => invoice.billingReason === 'subscription_cycle');
+      expect(failedRenewal).toEqual([expect.objectContaining({ paymentState: 'FAILED', amountPaidMinor: 0 })]);
+      await higherMemberPage.reload();
+      await expect(higherMemberPage.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
+
+      await deliverPaymentEvent(request, 'invoice.paid', renewal);
+      await higherMemberPage.reload();
+      await expect(higherMemberPage.getByText(premiumBody, { exact: true })).toBeVisible();
+      expect((await invoices()).filter((invoice) => invoice.billingReason === 'subscription_cycle')).toEqual([
+        expect.objectContaining({ id: failedRenewal[0].id, paymentState: 'PAID', amountPaidMinor: 3500 }),
+      ]);
+      await expectLocked(await higherMemberPage.request.get(selectedPost.api, { headers: higherHeaders }));
+    } finally { await other.close(); }
   } finally {
     await monthly.close();
     await annual.close();

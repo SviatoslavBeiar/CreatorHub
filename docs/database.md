@@ -198,6 +198,8 @@ Phase 11 extends `stripe_subscriptions` with authoritative billing periods, canc
 
 `stripe_invoices` belongs to the provider subscription and is unique per Sandbox platform and provider invoice ID. `stripe_recurring_payments` records individual provider payments for an invoice with unique payment identities. `stripe_paid_periods` associates one verified service interval with its original invoice and subscription. Coverage uses the union of those intervals, excluding gaps. Migration 015 backfills only the known initial invoice facts and retains the original payment row.
 
+Migration `016-stripe-entitlement-evidence` adds invoice financial validity, its last authoritative verification instant and whether the invoice belongs to a Stripe Test Clock. Existing invoices keep their payment and period rows. Their adjustment state starts unknown until reconciliation. The subscription and paid-period lookup reuses the checkout reservation and interval indexes. Scoped transfer and pending adjustment indexes support targeted rechecks. Entitlement is derived at read time and has no separate mutable access grant. [Entitlement ADR](adr/0016-paid-content-entitlements.md)
+
 Changesets `013-stripe-checkout` and `014-stripe-initial-payment` add the platform catalog, customer mapping, purchase reservation, signed platform inbox and initial payment records. Applied Connect changesets remain intact.
 
 | Table | Boundary |

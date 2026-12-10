@@ -16,7 +16,11 @@ import { beginCheckout, isCheckoutId, redirectToCheckout } from './billing-api';
 import { checkoutError } from './billing-errors';
 import { useCheckoutAction } from './billing-queries';
 import type { Membership } from './subscription-api';
-import { membershipLabel, membershipNeedsPayment } from './billing-display';
+import {
+  membershipLabel,
+  membershipNeedsPayment,
+  pendingMembershipCheckout,
+} from './billing-display';
 
 export type SelectedOffer = {
   tier: PublicTier;
@@ -41,21 +45,33 @@ export function PurchaseOffer({
   owner: boolean;
 }) {
   const { state } = useAuth();
+  if (owner) {
+    return <p className="muted">You own this creator page.</p>;
+  }
   if (membership) {
+    const checkout = pendingMembershipCheckout(membership);
+    const needsPayment = membershipNeedsPayment(membership);
     return (
       <div>
         <p className="muted">
-          {membershipNeedsPayment(membership)
-            ? 'Payment recovery required'
-            : membershipLabel(membership)}
+          {checkout
+            ? 'Checkout pending'
+            : needsPayment
+              ? 'Payment recovery required'
+              : membershipLabel(membership)}
         </p>
-        <Link to={`/settings/memberships/${membership.id}`}>
-          Manage membership
+        <p className="muted">Membership tier: {membership.tierName}</p>
+        <Link to={checkout ?? `/settings/memberships/${membership.id}`}>
+          {checkout
+            ? 'View checkout'
+            : needsPayment
+              ? 'Resolve payment issue'
+              : 'Manage membership'}
         </Link>
       </div>
     );
   }
-  if (owner || !price.checkoutAvailable || !isCheckoutId(price.tierPriceId)) {
+  if (!price.checkoutAvailable || !isCheckoutId(price.tierPriceId)) {
     return <p className="muted">Checkout unavailable.</p>;
   }
   if (state.status === 'guest') {

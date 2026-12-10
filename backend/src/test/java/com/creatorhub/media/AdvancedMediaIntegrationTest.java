@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import com.creatorhub.auth.security.AccessTokens;
+import com.creatorhub.billing.entitlement.PaidMembershipEntitlements;
 import com.creatorhub.medialibrary.LibraryMedia;
 import com.creatorhub.shared.exception.ApiProblem;
 import com.creatorhub.user.GlobalRole;
@@ -44,6 +45,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -69,16 +71,19 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpHeaders.CACHE_CONTROL;
 import static org.springframework.http.HttpHeaders.CONTENT_DISPOSITION;
 import static org.springframework.http.HttpHeaders.CONTENT_RANGE;
+import static org.springframework.http.HttpHeaders.IF_NONE_MATCH;
 import static org.springframework.http.HttpHeaders.RANGE;
 import static org.springframework.http.HttpHeaders.SET_COOKIE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -132,6 +137,7 @@ class AdvancedMediaIntegrationTest {
     @Autowired AccessTokens accessTokens;
     @Autowired LibraryMedia library;
     @MockitoSpyBean MediaStorage objectStorage;
+    @MockitoBean PaidMembershipEntitlements entitlements;
 
     @Test
     void uploadsAllCategoriesStreamsBytesAndKeepsTheBucketPrivate() throws Exception {
@@ -273,6 +279,85 @@ class AdvancedMediaIntegrationTest {
                 .andExpect(status().isOk());
         mvc.perform(get(guestGrant.url()).cookie(guestGrant.cookie())).andExpect(status().isNotFound());
         mvc.perform(get(publicAccess)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void checksEveryPremiumVariantAndRangeAgainstCurrentAccessAndMediaSession() throws Exception {
+        var owner = creator();
+        var subscriber = account(false);
+        var stranger = account(false);
+        var eligible = Map.of(owner.creator(), Set.of(UUID.randomUUID()));
+        when(entitlements.qualifyingTiers(eq(subscriber.user()), eq(List.of(owner.creator())), any()))
+                .thenReturn(eligible);
+        byte[] audio = wave();
+        byte[] video = webm();
+        byte[] text = "Premium download fixture".getBytes(StandardCharsets.UTF_8);
+        var assets = List.of(upload(owner, "IMAGE", "premium-image.png", "image/png", png(200, 180)),
+                upload(owner, "VIDEO", "premium-video.webm", "video/webm", video),
+                upload(owner, "AUDIO", "premium-audio.wav", "audio/wav", audio),
+                upload(owner, "DOCUMENT", "premium-document.txt", "text/plain", text));
+        var draft = draft(owner, "MEMBERS_ONLY");
+        var attached = read(attach(owner, draft, assets.stream().map(AdvancedMediaIntegrationTest::attachmentInput).toList())
+                .andExpect(status().isOk()));
+        long version = attached.path("version").asLong();
+        publish(owner, draft, version);
+        String path = publicPost(owner, draft);
+        var imagePath = path + "/media/" + id(attached.path("attachments").get(0));
+        var videoPath = path + "/media/" + id(attached.path("attachments").get(1));
+        var audioPath = path + "/media/" + id(attached.path("attachments").get(2));
+        var documentPath = path + "/media/" + id(attached.path("attachments").get(3));
+        authenticated(get(path), subscriber).andExpect(status().isOk())
+                .andExpect(jsonPath("$.attachments.length()").value(4)).andExpect(jsonPath("$.following").value(false));
+        authenticated(get(path), stranger).andExpect(status().isOk()).andExpect(jsonPath("$.access").value("LOCKED"))
+                .andExpect(jsonPath("$.content").doesNotExist()).andExpect(jsonPath("$.attachments").doesNotExist())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("premium-image.png"))));
+
+        var image = grant(imagePath + "/access", subscriber);
+        delivered(get(image.url()).cookie(image.cookie())).andExpect(status().isOk())
+                .andExpect(content().contentType(assets.getFirst().path("contentType").asString()));
+        var thumbnail = grant(get(imagePath + "/access").param("variant", "thumbnail"), subscriber, "/thumbnail");
+        delivered(get(thumbnail.url()).cookie(thumbnail.cookie())).andExpect(status().isOk())
+                .andExpect(content().contentType("image/jpeg"));
+        var videoGrant = grant(videoPath + "/access", subscriber);
+        delivered(get(videoGrant.url()).cookie(videoGrant.cookie()).header(RANGE, "bytes=0-7"))
+                .andExpect(status().isPartialContent()).andExpect(header().string(CONTENT_RANGE, "bytes 0-7/" + video.length))
+                .andExpect(content().bytes(java.util.Arrays.copyOfRange(video, 0, 8)));
+        mvc.perform(head(videoGrant.url()).cookie(videoGrant.cookie()).header(RANGE, "bytes=8-15"))
+                .andExpect(status().isPartialContent()).andExpect(content().string(""));
+        var audioGrant = grant(audioPath + "/access", subscriber);
+        delivered(get(audioGrant.url()).cookie(audioGrant.cookie())).andExpect(status().isOk()).andExpect(content().bytes(audio));
+        var download = grant(documentPath + "/access", subscriber);
+        delivered(get(download.url()).cookie(download.cookie())).andExpect(status().isOk())
+                .andExpect(header().string(CONTENT_DISPOSITION, containsString("attachment"))).andExpect(content().bytes(text));
+
+        authenticated(get(videoGrant.url()).cookie(videoGrant.cookie()).header(RANGE, "bytes=8-15"), stranger)
+                .andExpect(status().isNotFound()).andExpect(header().doesNotExist(CONTENT_RANGE));
+        authenticated(get(imagePath + "/access").param("variant", "thumbnail"), stranger).andExpect(status().isNotFound());
+        mvc.perform(get(image.url()).cookie(thumbnail.cookie())).andExpect(status().isNotFound());
+        var publicDraft = draft(owner, "PUBLIC");
+        publish(owner, publicDraft, publicDraft.path("version").asLong());
+        authenticated(get(publicPost(owner, publicDraft) + videoPath.substring(path.length()) + "/access"), subscriber)
+                .andExpect(status().isNotFound());
+
+        when(entitlements.qualifyingTiers(eq(subscriber.user()), eq(List.of(owner.creator())), any())).thenReturn(Map.of());
+        mvc.perform(get(videoGrant.url()).cookie(videoGrant.cookie()).header(RANGE, "bytes=8-15"))
+                .andExpect(status().isNotFound()).andExpect(header().doesNotExist(CONTENT_RANGE));
+        mvc.perform(head(thumbnail.url()).cookie(thumbnail.cookie()).header(IF_NONE_MATCH, "*"))
+                .andExpect(status().isNotFound()).andExpect(header().doesNotExist(CONTENT_DISPOSITION));
+        mvc.perform(get(download.url()).cookie(download.cookie())).andExpect(status().isNotFound())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Premium download fixture"))));
+        authenticated(get(path), subscriber).andExpect(status().isOk()).andExpect(jsonPath("$.access").value("LOCKED"));
+
+        when(entitlements.qualifyingTiers(eq(subscriber.user()), eq(List.of(owner.creator())), any())).thenReturn(eligible);
+        jdbc.sql("update users set status = 'BANNED' where id = ?").param(subscriber.user()).update();
+        mvc.perform(get(videoGrant.url()).cookie(videoGrant.cookie()).header(RANGE, "bytes=8-15")).andExpect(status().isNotFound());
+        jdbc.sql("update users set status = 'ACTIVE' where id = ?").param(subscriber.user()).update();
+        jdbc.sql("update auth_sessions set revoked_at = now() where user_id = ?").param(subscriber.user()).update();
+        mvc.perform(get(videoGrant.url()).cookie(videoGrant.cookie()).header(RANGE, "bytes=8-15")).andExpect(status().isNotFound());
+        var ownerGrant = grant(videoPath + "/access", owner);
+        write(post(POSTS + "/" + id(draft) + "/unpublish").param("version", Long.toString(version + 1)), owner, null)
+                .andExpect(status().isOk());
+        mvc.perform(get(ownerGrant.url()).cookie(ownerGrant.cookie()).header(RANGE, "bytes=8-15")).andExpect(status().isNotFound());
     }
 
     @Test
@@ -596,11 +681,15 @@ class AdvancedMediaIntegrationTest {
     }
 
     private Grant grant(String path, Account account) throws Exception {
-        var result = (account == null ? mvc.perform(get(path)) : authenticated(get(path), account))
+        return grant(get(path), account, "/content");
+    }
+
+    private Grant grant(MockHttpServletRequestBuilder request, Account account, String expectedSuffix) throws Exception {
+        var result = (account == null ? mvc.perform(request) : authenticated(request, account))
                 .andExpect(status().isOk()).andReturn();
         var payload = json.readTree(result.getResponse().getContentAsByteArray());
         String url = payload.path("url").asString();
-        assertThat(url).startsWith("/api/v1/").endsWith("/content").doesNotContain("?");
+        assertThat(url).startsWith("/api/v1/").endsWith(expectedSuffix).doesNotContain("?");
         String setCookie = result.getResponse().getHeader(SET_COOKIE);
         assertThat(setCookie).contains("HttpOnly", "SameSite=", "Path=" + url);
         String pair = setCookie.split(";", 2)[0];

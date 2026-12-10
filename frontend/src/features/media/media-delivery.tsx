@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { Button } from '@/components/button';
 import { FeedbackMessage } from '@/components/feedback-message';
 import { useAuth } from '@/features/auth/auth-context';
+import { ApiError } from '@/shared/api/problem-details';
 
 import {
   categoryLabels,
@@ -21,6 +22,7 @@ function useMediaAccess(
   variant: DeliveryVariant,
   eager: boolean,
   keepPlaybackAuthorized = false,
+  onAccessDenied?: () => void,
 ) {
   const { state, store } = useAuth();
   const viewer = state.status === 'authenticated' ? state.user.id : undefined;
@@ -31,12 +33,23 @@ function useMediaAccess(
     enabled: eager && (owner ? Boolean(viewer) : state.status !== 'loading'),
     gcTime: 0,
     retry: false,
-    queryFn: ({ signal }) =>
-      viewer
-        ? store.authorized((token) =>
-            requestMediaAccess(path, variant, token, signal),
-          )
-        : requestMediaAccess(path, variant, undefined, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await (viewer
+          ? store.authorized((token) =>
+              requestMediaAccess(path, variant, token, signal),
+            )
+          : requestMediaAccess(path, variant, undefined, signal));
+      } catch (failure) {
+        if (
+          !signal.aborted &&
+          failure instanceof ApiError &&
+          [401, 403, 404].includes(failure.status)
+        )
+          onAccessDenied?.();
+        throw failure;
+      }
+    },
     refetchInterval: (query) => {
       if (
         !keepPlaybackAuthorized ||
@@ -54,8 +67,22 @@ function useMediaAccess(
   });
 }
 
-function Download({ source, name }: { source: MediaSource; name: string }) {
-  const access = useMediaAccess(source, 'content', false);
+function Download({
+  source,
+  name,
+  onAccessDenied,
+}: {
+  source: MediaSource;
+  name: string;
+  onAccessDenied?: () => void;
+}) {
+  const access = useMediaAccess(
+    source,
+    'content',
+    false,
+    false,
+    onAccessDenied,
+  );
   const pending = useRef(false);
   const [error, setError] = useState('');
 
@@ -96,23 +123,39 @@ function Player({
   file,
   alt,
   variant,
+  onAccessDenied,
 }: {
   source: MediaSource;
   file: MediaFile;
   alt: string;
   variant: DeliveryVariant;
+  onAccessDenied?: () => void;
 }) {
   const access = useMediaAccess(
     source,
     variant,
     true,
     file.category === 'VIDEO' || file.category === 'AUDIO',
+    onAccessDenied,
   );
   const [attempt, setAttempt] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const [failed, setFailed] = useState(false);
   const retried = useRef(false);
   const position = useRef(0);
+  const player = useRef<HTMLMediaElement | null>(null);
+  const connectPlayer = useCallback((element: HTMLMediaElement | null) => {
+    const previous = player.current;
+    player.current = element;
+    if (previous && previous !== element) {
+      queueMicrotask(() => {
+        if (player.current === previous) return;
+        previous.pause();
+        previous.removeAttribute('src');
+        previous.load();
+      });
+    }
+  }, []);
 
   async function recover(manual = false) {
     if (!manual && retried.current) {
@@ -177,6 +220,7 @@ function Player({
 
   const playable = {
     ...mediaProps,
+    ref: connectPlayer,
     controls: true,
     preload: 'metadata' as const,
     'aria-label': file.displayName,
@@ -220,19 +264,28 @@ export function AuthorizedMedia({
   source,
   file,
   altText,
+  onAccessDenied,
 }: {
   source: MediaSource;
   file: MediaFile;
   altText?: string;
+  onAccessDenied?: () => void;
 }) {
   if (file.category === 'DOCUMENT')
-    return <Download source={source} name={file.displayName} />;
+    return (
+      <Download
+        source={source}
+        name={file.displayName}
+        onAccessDenied={onAccessDenied}
+      />
+    );
   return (
     <Player
       source={source}
       file={file}
       variant="content"
       alt={altText || file.displayName}
+      onAccessDenied={onAccessDenied}
     />
   );
 }
@@ -240,9 +293,11 @@ export function AuthorizedMedia({
 export function PostAttachments({
   attachments,
   publicPost,
+  onAccessDenied,
 }: {
   attachments: Attachment[];
   publicPost?: { creatorSlug: string; postSlug: string };
+  onAccessDenied?: () => void;
 }) {
   if (!attachments.length) return null;
   return (
@@ -258,6 +313,7 @@ export function PostAttachments({
             }
             file={media}
             altText={altText}
+            onAccessDenied={onAccessDenied}
           />
           <figcaption className="media-filename">
             {media.displayName} · {formatMediaBytes(media.sizeBytes)}

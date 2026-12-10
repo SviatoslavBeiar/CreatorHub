@@ -11,6 +11,7 @@ import java.util.UUID;
 import com.creatorhub.billing.connect.ConnectModels.ConnectedAccount;
 import com.creatorhub.billing.connect.ConnectModels.Requirements;
 import com.creatorhub.billing.connect.ConnectModels.Status;
+import com.creatorhub.creator.CreatorVisibility;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -37,6 +38,25 @@ class ConnectStorage {
     Optional<ConnectedAccount> findCheckoutDestination(UUID creator) {
         return jdbc.sql(SCOPED + " and creator_id = :creator")
                 .param("platform", settings.platformAccountId()).param("creator", creator)
+                .query(ConnectStorage::fromRow).optional();
+    }
+
+    Optional<ConnectedAccount> lockDueForCheckout(Instant now, Instant staleBefore, Instant retryBefore) {
+        return jdbc.sql("""
+                select a.* from creator_stripe_accounts a
+                join creator_profiles c on c.id = a.creator_id
+                join users u on u.id = c.user_id
+                where a.environment = 'sandbox' and a.platform_account_id = :platform and a.country = :country
+                  and a.stripe_account_id is not null and a.status <> 'DISCONNECTED'
+                  and (a.last_synced_at is null or a.last_synced_at <= :staleBefore)
+                  and (a.last_sync_attempt_at is null or a.last_sync_attempt_at <= :retryBefore)
+                  and
+                """ + CreatorVisibility.published("c", "u") + """
+
+                order by a.last_sync_attempt_at nulls first, a.id
+                limit 1 for update of a skip locked
+                """).param("platform", settings.platformAccountId()).param("country", settings.platformCountry())
+                .param("now", utc(now)).param("staleBefore", utc(staleBefore)).param("retryBefore", utc(retryBefore))
                 .query(ConnectStorage::fromRow).optional();
     }
 

@@ -60,6 +60,48 @@ class RecurringInvoiceStore {
                 .param("limit", limit).query(String.class).list();
     }
 
+    List<String> coveringInvoices(Membership membership, Instant now) {
+        return jdbc.sql("""
+                SELECT i.stripe_invoice_id FROM stripe_paid_periods p
+                JOIN stripe_invoices i ON i.id = p.invoice_id AND i.subscription_id = p.subscription_id
+                WHERE p.subscription_id = :subscription AND i.environment='sandbox' AND i.platform_account_id = :platform
+                  AND p.period_start <= :now AND :now < p.period_end
+                ORDER BY i.financial_verified_at NULLS FIRST, i.id LIMIT 2
+                """).param("subscription", membership.id()).param("platform", identity.platformAccountId())
+                .param("now", utc(now)).query(String.class).list();
+    }
+
+    List<AdjustmentTarget> adjustmentTargets(String objectId) {
+        boolean charge = objectId.startsWith("ch_");
+        String identityColumn = charge ? "stripe_charge_id" : "stripe_transfer_id";
+        // The column comes from the fixed identifiers above. Webhook object values are bound separately.
+        return jdbc.sql(("""
+                SELECT s.checkout_id, target.stripe_invoice_id FROM (
+                    SELECT p.subscription_id, p.stripe_invoice_id FROM stripe_initial_payments p
+                    WHERE p.environment='sandbox' AND p.platform_account_id = :platform AND p.%s = :object
+                    UNION
+                    SELECT i.subscription_id, i.stripe_invoice_id FROM stripe_recurring_payments p
+                    JOIN stripe_invoices i ON i.id = p.invoice_id AND i.environment = p.environment
+                        AND i.platform_account_id = p.platform_account_id
+                    WHERE p.environment='sandbox' AND p.platform_account_id = :platform AND p.%s = :object
+                ) target JOIN stripe_subscriptions s ON s.id = target.subscription_id
+                WHERE s.environment='sandbox' AND s.platform_account_id = :platform
+                ORDER BY s.checkout_id, target.stripe_invoice_id LIMIT 2
+                """).formatted(identityColumn, identityColumn))
+                .param("platform", identity.platformAccountId()).param("object", objectId)
+                .query((row, ignored) -> new AdjustmentTarget(row.getObject("checkout_id", UUID.class), row.getString("stripe_invoice_id")))
+                .list();
+    }
+
+    void flagConflict(Membership membership, String invoiceId, Instant observedAt) {
+        jdbc.sql("""
+                UPDATE stripe_invoices SET financial_validity = 'CONFLICT', financial_verified_at = :now
+                WHERE subscription_id = :subscription AND stripe_invoice_id = :invoice AND environment='sandbox'
+                  AND platform_account_id = :platform AND (financial_verified_at IS NULL OR financial_verified_at <= :now)
+                """).param("subscription", membership.id()).param("invoice", invoiceId)
+                .param("platform", identity.platformAccountId()).param("now", utc(observedAt)).update();
+    }
+
     boolean recorded(Membership membership, String providerInvoice) {
         return jdbc.sql("""
                 SELECT EXISTS(SELECT 1 FROM stripe_invoices WHERE subscription_id = :subscription
@@ -113,26 +155,39 @@ class RecurringInvoiceStore {
         }
         var payment = invoice.proof().payment();
         if ("subscription_create".equals(invoice.reason())) {
-            if (!sameInitialPayment(membership.id(), payment)) {
+            if (!confirmInitialPayment(membership, payment)) {
                 throw PaymentProblems.mismatch();
             }
         } else {
             writeRenewal(invoiceId, membership.checkout(), payment, observedAt);
         }
-        if (coverageEligible && invoice.period() != null && invoice.proof().unadjusted()) {
+        updateFinancialValidity(invoiceId, invoice, observedAt);
+        if (coverageEligible && invoice.period() != null && invoice.proof().validity().eligible()) {
             writePeriod(membership.id(), invoiceId, invoice.period(), observedAt);
         }
     }
 
-    private boolean sameInitialPayment(UUID membership, PaymentEvidence.Payment payment) {
+    private void updateFinancialValidity(UUID invoiceId, InvoiceObservation invoice, Instant observedAt) {
+        jdbc.sql("""
+                UPDATE stripe_invoices SET financial_validity = :validity, financial_verified_at = :now,
+                    provider_test_clock = CASE WHEN provider_test_clock IS TRUE THEN true ELSE :testClock END
+                WHERE id = :invoice AND (financial_verified_at IS NULL OR financial_verified_at <= :now)
+                """).param("validity", invoice.proof().validity().name()).param("now", utc(observedAt))
+                .param("testClock", invoice.providerTestClock()).param("invoice", invoiceId).update();
+    }
+
+    private boolean confirmInitialPayment(Membership membership, PaymentEvidence.Payment payment) {
         return jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM stripe_initial_payments WHERE subscription_id = :subscription
+                UPDATE stripe_initial_payments SET stripe_transfer_id = COALESCE(stripe_transfer_id, :transfer)
+                WHERE subscription_id = :subscription
                     AND environment='sandbox' AND platform_account_id = :platform AND stripe_invoice_id = :invoice
                     AND stripe_invoice_payment_id = :invoicePayment AND stripe_payment_intent_id = :intent
-                    AND stripe_charge_id = :charge)
-                """).param("subscription", membership).param("platform", identity.platformAccountId())
+                    AND stripe_charge_id = :charge AND amount_minor = :amount AND currency = :currency
+                    AND (stripe_transfer_id IS NULL OR CAST(:transfer AS varchar) IS NULL OR stripe_transfer_id = :transfer)
+                """).param("subscription", membership.id()).param("platform", identity.platformAccountId())
                 .param("invoice", payment.invoiceId()).param("invoicePayment", payment.invoicePaymentId())
-                .param("intent", payment.intentId()).param("charge", payment.chargeId()).query(Boolean.class).single();
+                .param("intent", payment.intentId()).param("charge", payment.chargeId()).param("transfer", payment.transferId())
+                .param("amount", membership.checkout().amount()).param("currency", membership.checkout().currency()).update() == 1;
     }
 
     private void writeRenewal(UUID invoice, PaymentStore.Attempt checkout, PaymentEvidence.Payment payment, Instant now) {
@@ -140,8 +195,10 @@ class RecurringInvoiceStore {
         if (jdbc.sql("""
                 SELECT EXISTS(SELECT 1 FROM stripe_initial_payments WHERE environment='sandbox' AND platform_account_id = :platform
                   AND (stripe_invoice_payment_id = :provider OR stripe_payment_intent_id = :intent OR stripe_charge_id = :charge))
+                  OR EXISTS(SELECT 1 FROM stripe_recurring_payments WHERE invoice_id = :invoice
+                    AND stripe_invoice_payment_id <> :provider)
                 """).param("platform", scope).param("provider", payment.invoicePaymentId()).param("intent", payment.intentId())
-                .param("charge", payment.chargeId()).query(Boolean.class).single()) {
+                .param("charge", payment.chargeId()).param("invoice", invoice).query(Boolean.class).single()) {
             throw PaymentProblems.mismatch();
         }
         jdbc.sql("""
@@ -158,15 +215,17 @@ class RecurringInvoiceStore {
                 .param("paid", utc(payment.paidAt())).param("created", utc(now)).update();
         // The invoice and its payment can publish different paid timestamps for the same charge.
         // Keep the first recorded timestamp and use financial identities to check replays.
-        boolean matches = jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM stripe_recurring_payments WHERE environment='sandbox' AND platform_account_id = :platform
+        int matches = jdbc.sql("""
+                UPDATE stripe_recurring_payments SET stripe_transfer_id = COALESCE(stripe_transfer_id, :transfer)
+                WHERE environment='sandbox' AND platform_account_id = :platform
                     AND stripe_invoice_payment_id = :provider AND invoice_id = :invoice AND stripe_payment_intent_id = :intent
-                    AND stripe_charge_id = :charge AND amount_minor = :amount AND currency = :currency)
+                    AND stripe_charge_id = :charge AND amount_minor = :amount AND currency = :currency
+                    AND (stripe_transfer_id IS NULL OR CAST(:transfer AS varchar) IS NULL OR stripe_transfer_id = :transfer)
                 """).param("platform", scope).param("provider", payment.invoicePaymentId()).param("invoice", invoice)
-                .param("intent", payment.intentId()).param("charge", payment.chargeId())
+                .param("intent", payment.intentId()).param("charge", payment.chargeId()).param("transfer", payment.transferId())
                 .param("amount", checkout.amount()).param("currency", checkout.currency())
-                .query(Boolean.class).single();
-        if (!matches) {
+                .update();
+        if (matches != 1) {
             throw PaymentProblems.mismatch();
         }
     }
@@ -193,4 +252,5 @@ class RecurringInvoiceStore {
     }
 
     record Membership(UUID id, String providerId, String providerItemId, String latestInvoice, PaymentStore.Attempt checkout) { }
+    record AdjustmentTarget(UUID checkout, String invoice) { }
 }

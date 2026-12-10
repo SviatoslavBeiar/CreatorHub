@@ -1,10 +1,13 @@
 package com.creatorhub.billing.connect;
 
 import java.time.Clock;
+import java.time.Duration;
 
 import com.creatorhub.billing.connect.ConnectModels.ConnectedAccount;
 import com.creatorhub.billing.connect.ConnectModels.Status;
 import com.creatorhub.shared.exception.ApiProblem;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -13,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ConnectReconciliation {
+    private static final Logger LOG = LoggerFactory.getLogger(ConnectReconciliation.class);
     private final ConnectStorage storage;
     private final StripeConnectGateway gateway;
     private final StripeConnectSettings settings;
@@ -47,6 +51,31 @@ public class ConnectReconciliation {
             synchronize(account);
         }
         return true;
+    }
+
+    /** Keep published checkout destinations fresh without provider calls from the storefront. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void refreshDueCheckoutDestinations(int limit) {
+        if (!settings.enabled()) {
+            return;
+        }
+        var now = clock.instant();
+        var freshBefore = now.minus(settings.freshness().dividedBy(2));
+        var retryInterval = settings.refreshInterval().compareTo(Duration.ofMinutes(1)) > 0
+                ? settings.refreshInterval() : Duration.ofMinutes(1);
+        var retryBefore = now.minus(retryInterval);
+        for (int count = 0; count < limit; count++) {
+            var attempt = transaction.execute(status -> storage.lockDueForCheckout(now, freshBefore, retryBefore)
+                    .map(account -> storage.beginAttempt(account, clock.instant())).orElse(null));
+            if (attempt == null) {
+                return;
+            }
+            try {
+                synchronize(attempt);
+            } catch (ApiProblem problem) {
+                LOG.warn("Stripe checkout destination remains unavailable (reason={})", problem.code());
+            }
+        }
     }
 
     void synchronize(ConnectedAccount attempt) {

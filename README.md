@@ -66,7 +66,7 @@ Use the Docker Compose or standalone Java 25 and Vite startup instructions above
 
 Sign in as a verified creator and open [Studio Posts](http://127.0.0.1:3000/studio/posts). Create a draft with text and tags, save, and use private preview. Publish it and visit `/c/CREATOR_SLUG/posts/POST_SLUG` in a separate window. The creator page must also be published.
 
-For a followers-only post, enter a teaser intended for public display. In a separate account, open the post before following, then follow and verify that the body appears and that the post is listed at [Following Feed](http://127.0.0.1:3000/feed). Unfollow to verify that access is removed. Paid audience previews are available to the owner, and public visitors see the locked teaser. [Post contract](docs/post-contract.md)
+For a followers-only post, enter a teaser intended for public display. In a separate account, open the post before following, then follow and verify that the body appears and that the post is listed at [Following Feed](http://127.0.0.1:3000/feed). Unfollow to verify that access is removed. For a paid post, compare its locked teaser as a guest with the body and attachments as a qualifying Sandbox subscriber. Selected-tier posts require the exact purchased tier. [Post contract](docs/post-contract.md) · [Entitlement policy](docs/adr/0016-paid-content-entitlements.md)
 
 ## Verify the Media Library
 
@@ -90,7 +90,7 @@ For the deterministic browser suite on Windows, set `JAVA_HOME` to Java 25 and u
 powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-stripe
 ```
 
-Run the checkout browser scenario against the real application and isolated PostgreSQL with the deterministic Stripe adapter.
+Run the checkout browser scenario against the real application, isolated PostgreSQL and private object storage. The test-only Stripe adapter exercises verified purchase, expiry, failed renewal and recovery, tier isolation, protected playback and downloads, withdrawal, and account switching without sending any requests to Stripe.
 
 ```powershell
 powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-checkout -Checkout

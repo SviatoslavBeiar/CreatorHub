@@ -211,6 +211,20 @@ class AuthorizationMigrationTest {
                         'in_Migration', 'inpay_Migration', 'pi_Migration', 'ch_Migration', 'tr_Migration', 'fee_Migration',
                         1200, 'USD', 120, now(), now())
                     """).param(EXISTING_SUBSCRIPTION).update();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("""
+                    with renewal as (
+                        insert into stripe_invoices (id, subscription_id, environment, platform_account_id, stripe_invoice_id,
+                            status, billing_reason, currency, amount_due_minor, amount_paid_minor, amount_remaining_minor,
+                            payment_state, period_start, period_end, paid_at, last_synced_at)
+                        values (gen_random_uuid(), ?, 'sandbox', 'acct_MigrationPlatform', 'in_MigrationRenewal',
+                            'paid', 'subscription_cycle', 'USD', 1200, 1200, 0, 'PAID',
+                            '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z', '2026-01-01T00:00:00Z', now())
+                        returning id, subscription_id, period_start, period_end
+                    ) insert into stripe_paid_periods (invoice_id, subscription_id, period_start, period_end, verified_at)
+                    select id, subscription_id, period_start, period_end, now() from renewal
+                    """).param(EXISTING_SUBSCRIPTION).update();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -218,7 +232,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("015-stripe-subscription-lifecycle");
+                .query(String.class).single()).isEqualTo("016-stripe-entitlement-evidence");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -248,10 +262,23 @@ class AuthorizationMigrationTest {
                 where s.id = ? and s.checkout_id = ? and stripe_invoice_id = 'in_Migration'
                   and i.paid_at is not null and i.created_at is null and i.period_start is null and i.period_end is null
                 """).params(EXISTING_SUBSCRIPTION, EXISTING_CHECKOUT).query(String.class).single()).isEqualTo("PAID:1200:USD:PENDING");
-        assertThat(jdbc.sql("select count(*) from stripe_paid_periods where subscription_id = ?")
+        assertThat(jdbc.sql("""
+                select count(*) from stripe_paid_periods p join stripe_invoices i on i.id = p.invoice_id
+                where p.subscription_id = ? and i.stripe_invoice_id = 'in_Migration'
+                """)
                 .param(EXISTING_SUBSCRIPTION).query(Long.class).single()).isZero();
         assertThat(jdbc.sql("select amount_minor from stripe_initial_payments where subscription_id = ?")
                 .param(EXISTING_SUBSCRIPTION).query(Long.class).single()).isEqualTo(1200L);
+    }
+
+    @Test
+    void preservesPhaseElevenPaidPeriodsWithoutInventingFinancialValidity() {
+        assertThat(jdbc.sql("""
+                select financial_validity from stripe_invoices i join stripe_paid_periods p on p.invoice_id = i.id
+                where i.subscription_id = ? and i.stripe_invoice_id = 'in_MigrationRenewal'
+                    and p.period_start = '2026-01-01T00:00:00Z' and p.period_end = '2026-02-01T00:00:00Z'
+                    and financial_verified_at is null and provider_test_clock is null
+                """).param(EXISTING_SUBSCRIPTION).query(String.class).single()).isEqualTo("UNKNOWN");
     }
 
     @Test

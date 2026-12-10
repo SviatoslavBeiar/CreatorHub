@@ -126,3 +126,17 @@ This workstation uses an ignored `.local/phase11-listener.env` overlay for the c
 ```powershell
 docker compose --env-file .local/runtime.env --env-file .local/phase11-listener.env -p creatorhub-runtime up -d --build --wait
 ```
+
+### Checkout readiness
+
+When Sandbox Connect, Checkout and `STRIPE_RECONCILIATION_ENABLED` are enabled, the existing billing worker refreshes connected destinations for published, eligible creators. It starts at half the configured Connect freshness window (7 minutes 30 seconds with the 15-minute default). The worker uses the configured batch size and waits at least one minute between its attempts for a destination. It scopes each read to the configured platform and country and processes the least recently attempted destinations first. It does not create Connect accounts or change subscriptions.
+
+The public offers endpoint reads the persisted observation without contacting Stripe. Missing, stale, failed or restricted readiness makes the offer unavailable. Starting Checkout still checks live provider readiness and mapping version. If the worker is disabled, delayed or cannot reach Stripe, use the creator Studio status refresh and check the reconciliation configuration and logs. A large catalog may need more worker capacity to stay within the same freshness window.
+
+## Premium access after payment
+
+Verified payment can unlock content only when reconciliation also establishes a currently valid paid service period and fresh financial and lifecycle observations. Failed renewal adds no interval. A successful retry restores access for the original invoice's covered period. A scheduled cancellation continues access until the applicable paid or cancellation boundary. Full refunds, full transfer reversals, unresolved disputes and conflicting proof deny the affected interval. Partial refunds preserve coverage when the remaining charge and transfer qualify. The platform listener can also forward `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed` and `transfer.reversed`. These events trigger read-only reconciliation. The worker checks current evidence periodically even without a webhook. [Entitlement ADR](adr/0016-paid-content-entitlements.md) · [Stripe event types](https://docs.stripe.com/api/events/types)
+
+Phase 12 verified both retained ordinary Sandbox subscriptions against Stripe and PostgreSQL. Both unlocked existing members-only content and an authorized disposable post restricted to their original tier. Chrome exercised each of the four synthetic media types, protected thumbnails and Range delivery. Guest responses excluded private fields and bytes, and neither subscriber could use that creator's membership on another creator's posts or media.
+
+The tested monthly Test Clock subscription was active, with fresh valid initial evidence covering the actual wall-clock instant. Its invoice was explicitly tagged simulated and stayed locked. Controlled reads over its genuine persisted intervals matched the exact starts of the initial, renewed and recovered coverage and excluded the instant before coverage and the final end. This verified the time predicate independently of the runtime simulation exclusion. Refund and dispute scenarios were tested with isolated fixtures. The two retained subscriptions were preserved without further payments or mutations.

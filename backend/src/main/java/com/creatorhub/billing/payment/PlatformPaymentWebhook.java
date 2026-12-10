@@ -135,13 +135,17 @@ class PlatformPaymentWebhook {
         if (type.isEmpty() || type.length() > 64) {
             throw invalidEvent();
         }
-        if (!TYPES.contains(type)) {
+        boolean adjustment = PaymentEvidence.Event.isAdjustment(type);
+        if (!TYPES.contains(type) && !adjustment) {
             return null;
         }
         JsonNode object = event.path("data").path("object");
         String objectId = text(object, "id");
         if (object.path("livemode").isBoolean() && object.path("livemode").booleanValue()) {
             throw invalidEvent();
+        }
+        if (adjustment) {
+            return adjustment(event, type, object, objectId);
         }
         String hint = text(object.path("metadata"), InitialPaymentStripe.CHECKOUT_METADATA);
         String subscription = null;
@@ -173,6 +177,27 @@ class PlatformPaymentWebhook {
         }
         UUID checkout = RESERVED_ID.matcher(hint).matches() ? UUID.fromString(hint) : null;
         return new PaymentEvidence.Event(text(event, "id"), type, objectId, checkout, subscription, initialInvoice);
+    }
+
+    private static PaymentEvidence.Event adjustment(JsonNode event, String type, JsonNode object, String objectId) {
+        String identity = switch (type) {
+            case "charge.refunded" -> {
+                if (!"charge".equals(text(object, "object")) || !id(objectId, "ch")) throw invalidEvent();
+                yield objectId;
+            }
+            case "transfer.reversed" -> {
+                if (!"transfer".equals(text(object, "object")) || !id(objectId, "tr")) throw invalidEvent();
+                yield objectId;
+            }
+            default -> {
+                String charge = text(object, "charge");
+                if (!"dispute".equals(text(object, "object")) || !id(objectId, "dp") || !id(charge, "ch")) {
+                    throw invalidEvent();
+                }
+                yield charge;
+            }
+        };
+        return new PaymentEvidence.Event(text(event, "id"), type, identity, null, null, false);
     }
 
     private boolean platformContext(JsonNode event, String key) {

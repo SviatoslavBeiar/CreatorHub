@@ -9,9 +9,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.creatorhub.auth.AuthSessions;
+import com.creatorhub.billing.entitlement.PaidMembershipEntitlements;
 import com.creatorhub.creator.CreatorProfileAccess;
 import com.creatorhub.medialibrary.LibraryAsset;
 import com.creatorhub.membership.PublishedMembershipTiers;
@@ -25,9 +27,11 @@ import com.creatorhub.post.PostModels.Post;
 import com.creatorhub.post.PostModels.PublicDetail;
 import com.creatorhub.post.PostModels.PublicRow;
 import com.creatorhub.post.PostModels.PublicSummary;
+import com.creatorhub.post.PostModels.RequiredTier;
 import com.creatorhub.post.PostModels.Status;
 import com.creatorhub.post.PostModels.Transition;
 import com.creatorhub.post.PostAttachments.AttachmentState;
+import com.creatorhub.post.PostStorage.SelectedTier;
 import com.creatorhub.shared.exception.ApiProblem;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserStatus;
@@ -45,6 +49,7 @@ import tools.jackson.databind.JsonNode;
 class PostService {
     private final CreatorProfileAccess creators;
     private final PublishedMembershipTiers membership;
+    private final PaidMembershipEntitlements entitlements;
     private final UserAccounts accounts;
     private final AuthSessions sessions;
     private final PostStorage storage;
@@ -52,7 +57,7 @@ class PostService {
     private final Clock clock;
     private final int maxPageSize;
 
-    PostService(CreatorProfileAccess creators, PublishedMembershipTiers membership, UserAccounts accounts,
+    PostService(CreatorProfileAccess creators, PublishedMembershipTiers membership, PaidMembershipEntitlements entitlements, UserAccounts accounts,
                 AuthSessions sessions, PostStorage storage, PostAttachments attachments, Clock clock,
                 @Value("${creatorhub.post.max-page-size:100}") int maxPageSize) {
         if (maxPageSize < 1 || maxPageSize > 100) {
@@ -60,6 +65,7 @@ class PostService {
         }
         this.creators = creators;
         this.membership = membership;
+        this.entitlements = entitlements;
         this.accounts = accounts;
         this.sessions = sessions;
         this.storage = storage;
@@ -216,9 +222,10 @@ class PostService {
     public PublicDetail publicPost(Jwt jwt, String creatorSlug, String postSlug) {
         UUID viewer = viewer(jwt);
         UUID creator = publicCreator(creatorSlug);
-        PublicRow row = storage.publicPost(creator, viewer, PostInputs.publicSlug(postSlug), now())
+        Instant at = now();
+        PublicRow row = storage.publicPost(creator, viewer, PostInputs.publicSlug(postSlug), at)
                 .orElseThrow(PostModels::missing);
-        PublicSummary summary = summary(row, storage.tags(List.of(row.id())));
+        PublicSummary summary = summaries(List.of(row), viewer, at).getFirst();
         return summary.access() == Access.FULL_ACCESS
                 ? summary.withContent(storage.content(row.id()), attachments.list(creator, row.id())) : summary;
     }
@@ -230,8 +237,15 @@ class PostService {
             throw PostModels.missing();
         }
         UUID creator = publicCreator(creatorSlug);
-        PublicRow row = storage.publicPost(creator, user, PostInputs.publicSlug(postSlug), now())
-                .filter(post -> access(post) == Access.FULL_ACCESS).orElseThrow(PostModels::missing);
+        Instant at = now();
+        PublicRow row = storage.publicPost(creator, user, PostInputs.publicSlug(postSlug), at)
+                .orElseThrow(PostModels::missing);
+        Set<UUID> eligibleTiers = paidTiers(List.of(row), user, at).getOrDefault(creator, Set.of());
+        List<UUID> selectedTiers = row.audience() == Audience.SELECTED_TIERS && !eligibleTiers.isEmpty()
+                ? storage.tiers(row.id()) : List.of();
+        if (access(row, eligibleTiers, selectedTiers) != Access.FULL_ACCESS) {
+            throw PostModels.missing();
+        }
         return attachments.find(creator, row.id(), attachment);
     }
 
@@ -243,7 +257,7 @@ class PostService {
         UUID creator = publicCreator(creatorSlug);
         String tag = inputTag == null ? null : PostInputs.tag(inputTag);
         Instant now = now();
-        return new Page<>(summaries(storage.timeline(creator, viewer, tag, page, size, now)), page, size,
+        return new Page<>(summaries(storage.timeline(creator, viewer, tag, page, size, now), viewer, now), page, size,
                 storage.timelineCount(creator, tag, now));
     }
 
@@ -253,7 +267,8 @@ class PostService {
         int size = pageSize(page, requestedSize);
         UUID viewer = viewer(jwt);
         Instant now = now();
-        return new Page<>(summaries(storage.feed(viewer, page, size, now)), page, size, storage.feedCount(viewer, now));
+        return new Page<>(summaries(storage.feed(viewer, page, size, now), viewer, now), page, size,
+                storage.feedCount(viewer, now));
     }
 
     private UUID viewer(Jwt jwt) {
@@ -301,23 +316,40 @@ class PostService {
         return OwnerDetail.from(post, tags, content, tiers, readiness, attachments.list(creator, id));
     }
 
-    private List<PublicSummary> summaries(List<PublicRow> posts) {
+    private List<PublicSummary> summaries(List<PublicRow> posts, UUID viewer, Instant at) {
         Map<UUID, List<String>> tags = storage.tags(posts.stream().map(PublicRow::id).toList());
-        return posts.stream().map(row -> summary(row, tags)).toList();
+        Map<UUID, List<SelectedTier>> selections = storage.selectedTiers(posts.stream()
+                .filter(row -> row.audience() == Audience.SELECTED_TIERS).map(PublicRow::id).toList());
+        Map<UUID, Set<UUID>> byCreator = paidTiers(posts, viewer, at);
+        return posts.stream().map(row -> {
+            List<SelectedTier> selected = selections.getOrDefault(row.id(), List.of());
+            List<RequiredTier> required = selected.stream().filter(tier -> tier.publicName() != null)
+                    .map(tier -> new RequiredTier(tier.id(), tier.publicName())).toList();
+            Access access = access(row, byCreator.getOrDefault(row.creatorId(), Set.of()),
+                    selected.stream().map(SelectedTier::id).toList());
+            return PublicSummary.from(row, tags.getOrDefault(row.id(), List.of()), access, required);
+        }).toList();
     }
 
-    private static PublicSummary summary(PublicRow row, Map<UUID, List<String>> tags) {
-        return PublicSummary.from(row, tags.getOrDefault(row.id(), List.of()), access(row));
+    private Map<UUID, Set<UUID>> paidTiers(List<PublicRow> posts, UUID viewer, Instant at) {
+        if (viewer == null) {
+            return Map.of();
+        }
+        List<UUID> creators = posts.stream().filter(row -> !row.owner())
+                .filter(row -> row.audience() == Audience.MEMBERS_ONLY || row.audience() == Audience.SELECTED_TIERS)
+                .map(PublicRow::creatorId).distinct().toList();
+        return creators.isEmpty() ? Map.of() : entitlements.qualifyingTiers(viewer, creators, at);
     }
 
-    private static Access access(PublicRow row) {
+    private static Access access(PublicRow row, Set<UUID> eligibleTiers, List<UUID> selectedTiers) {
         if (row.owner()) {
             return Access.FULL_ACCESS;
         }
         return switch (row.audience()) {
             case PUBLIC -> Access.FULL_ACCESS;
             case FOLLOWERS_ONLY -> row.following() ? Access.FULL_ACCESS : Access.LOCKED;
-            case MEMBERS_ONLY, SELECTED_TIERS -> Access.LOCKED;
+            case MEMBERS_ONLY -> eligibleTiers.isEmpty() ? Access.LOCKED : Access.FULL_ACCESS;
+            case SELECTED_TIERS -> selectedTiers.stream().anyMatch(eligibleTiers::contains) ? Access.FULL_ACCESS : Access.LOCKED;
         };
     }
 

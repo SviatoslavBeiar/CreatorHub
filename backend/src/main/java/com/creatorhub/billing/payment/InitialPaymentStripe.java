@@ -11,6 +11,7 @@ import com.stripe.model.PaymentIntent;
 import com.stripe.model.Price;
 import com.stripe.model.Subscription;
 import com.stripe.model.SubscriptionItem;
+import com.stripe.model.Transfer;
 import com.stripe.model.checkout.Session;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.InvoicePaymentListParams;
@@ -171,11 +172,16 @@ class InitialPaymentStripe {
 
     private static PaymentEvidence.Payment validatePayment(StripeClient client, PaymentStore.Attempt attempt, Invoice invoice)
             throws StripeException {
-        return verifyPayment(client, attempt, invoice).payment();
+        return verifyPayment(client, attempt, invoice, false).payment();
     }
 
     static VerifiedPayment verifyPayment(StripeClient client, PaymentStore.Attempt attempt, Invoice invoice)
             throws StripeException {
+        return verifyPayment(client, attempt, invoice, true);
+    }
+
+    private static VerifiedPayment verifyPayment(StripeClient client, PaymentStore.Attempt attempt, Invoice invoice,
+                                                  boolean readFinancialValidity) throws StripeException {
         require(amount(invoice.getAmountPaid(), attempt.amount()) && amount(invoice.getAmountRemaining(), 0));
         var payments = client.v1().invoicePayments().list(InvoicePaymentListParams.builder().setInvoice(invoice.getId())
                 .setLimit(20L).build());
@@ -201,8 +207,9 @@ class InitialPaymentStripe {
                 && Boolean.TRUE.equals(charge.getCaptured()) && intent.getLatestCharge().equals(charge.getId())
                 && intent.getId().equals(charge.getPaymentIntent()) && attempt.customer().equals(charge.getCustomer())
                 && amount(charge.getAmountCaptured(), attempt.amount()) && currency(charge.getCurrency(), attempt.currency()));
+        Transfer transfer = null;
         if (charge.getTransfer() != null) {
-            var transfer = client.v1().transfers().retrieve(charge.getTransfer());
+            transfer = client.v1().transfers().retrieve(charge.getTransfer());
             require(Boolean.FALSE.equals(transfer.getLivemode()) && charge.getTransfer().equals(transfer.getId())
                     && attempt.destination().equals(transfer.getDestination()) && charge.getId().equals(transfer.getSourceTransaction()));
         }
@@ -224,12 +231,11 @@ class InitialPaymentStripe {
         require(paidAt != null && paidAt > 0);
         var evidence = new PaymentEvidence.Payment(invoice.getId(), payment.getId(), intent.getId(), charge.getId(),
                 charge.getTransfer(), charge.getApplicationFee(), fee, Instant.ofEpochSecond(paidAt));
-        boolean unadjusted = Boolean.FALSE.equals(charge.getDisputed()) && Boolean.FALSE.equals(charge.getRefunded())
-                && amount(charge.getAmountRefunded(), 0);
-        return new VerifiedPayment(evidence, unadjusted);
+        return new VerifiedPayment(evidence, readFinancialValidity
+                ? StripePaymentValidity.observe(client, charge, transfer, attempt.amount()) : FinancialValidity.UNKNOWN);
     }
 
-    record VerifiedPayment(PaymentEvidence.Payment payment, boolean unadjusted) { }
+    record VerifiedPayment(PaymentEvidence.Payment payment, FinancialValidity validity) { }
 
     private static boolean price(PaymentStore.Attempt attempt, Price value) {
         return value != null && attempt.price().equals(value.getId()) && Boolean.FALSE.equals(value.getLivemode())

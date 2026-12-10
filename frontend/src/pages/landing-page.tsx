@@ -48,23 +48,23 @@ export function LandingPage() {
               Creative work, supported by its audience.
             </h2>
             <p>
-              Accounts are open now. Creator profiles, memberships, and
-              supporter content are planned for future releases.
+              Explore creator profiles and try memberships and members-only
+              content with Stripe Sandbox. No real money is charged.
             </p>
           </div>
           <div className="membership-grid">
             <article>
               <h3>For creators</h3>
               <p>
-                We’re building tools for independent creators to offer recurring
-                memberships and share work directly with their supporters.
+                Publish posts and offer recurring memberships. Choose whether
+                each post is public, for followers, or for paid members.
               </p>
             </article>
             <article>
               <h3>For supporters</h3>
               <p>
-                Memberships will give you a way to fund the creators you follow
-                and access the work they share with members.
+                Try a Sandbox membership to read and play the work a creator
+                shares with eligible members.
               </p>
             </article>
           </div>

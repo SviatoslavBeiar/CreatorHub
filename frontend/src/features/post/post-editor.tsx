@@ -483,11 +483,18 @@ export function PostEditor({
               still appear publicly.
             </p>
           )}
-          {(draft.audience === 'MEMBERS_ONLY' ||
-            draft.audience === 'SELECTED_TIERS') && (
+          {draft.audience === 'MEMBERS_ONLY' && (
             <p className="field-hint">
-              Paid membership access is not available yet. Viewers can see the
-              public title and teaser.
+              Paid members of your creator page can read this post while their
+              verified paid coverage is current. The title and teaser are
+              public.
+            </p>
+          )}
+          {draft.audience === 'SELECTED_TIERS' && (
+            <p className="field-hint">
+              Members need current paid coverage in a selected tier.
+              Higher-priced tiers do not inherit access. An existing membership
+              can still qualify through a previously selected archived tier.
             </p>
           )}
           {draft.audience === 'SELECTED_TIERS' && (

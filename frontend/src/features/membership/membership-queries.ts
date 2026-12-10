@@ -49,10 +49,10 @@ export function useMembershipPrices(tierId: string) {
   );
 }
 
-export function usePublicMemberships(slug: string) {
+export function usePublicMemberships(slug: string, enabled = true) {
   return useQuery({
     queryKey: [...publicMembershipKey, slug],
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && enabled,
     gcTime: 0,
     queryFn: ({ signal }) => api.publicTiers(slug, signal),
   });

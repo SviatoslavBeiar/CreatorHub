@@ -1,6 +1,7 @@
 package com.creatorhub.billing.payment;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 record PaymentEvidence(String sessionId, String status, Instant expiresAt, Subscription subscription, Payment payment) {
@@ -11,8 +12,15 @@ record PaymentEvidence(String sessionId, String status, Instant expiresAt, Subsc
 
     record Event(String id, String type, String objectId, UUID checkoutHint, String subscriptionHint,
                  boolean initialInvoice) {
+        private static final Set<String> ADJUSTMENTS = Set.of("charge.refunded", "charge.dispute.created",
+                "charge.dispute.updated", "charge.dispute.closed", "transfer.reversed");
+
         boolean checkout() {
             return type.startsWith("checkout.session.");
+        }
+
+        static boolean isAdjustment(String type) {
+            return type != null && ADJUSTMENTS.contains(type);
         }
 
     }

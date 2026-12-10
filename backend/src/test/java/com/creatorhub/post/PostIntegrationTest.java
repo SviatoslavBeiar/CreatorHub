@@ -13,6 +13,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.creatorhub.auth.security.AccessTokens;
+import com.creatorhub.billing.entitlement.PaidMembershipEntitlements;
 import com.creatorhub.user.GlobalRole;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -39,6 +41,13 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItems;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpHeaders.CACHE_CONTROL;
 import static org.springframework.http.HttpHeaders.SET_COOKIE;
@@ -71,6 +80,7 @@ class PostIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcClient jdbc;
     @Autowired AccessTokens tokens;
+    @MockitoBean PaidMembershipEntitlements entitlements;
 
     @BeforeEach
     void resetFixtures() {
@@ -209,6 +219,64 @@ class PostIntegrationTest {
         transition(owner, withdrawn, "publish").andExpect(status().isConflict());
     }
 
+    @Test
+    void appliesOneBatchedCreatorAndTierDecisionAcrossPostReadsWithoutLeakingBodies() throws Exception {
+        Account owner = creator("premium-studio");
+        Account other = creator("foreign-studio");
+        Account subscriber = account("paid-reader");
+        Account follower = account("free-reader");
+        UUID ownerId = jdbc.sql("select id from creator_profiles where user_id = ?").param(owner.id()).query(UUID.class).single();
+        UUID otherId = jdbc.sql("select id from creator_profiles where user_id = ?").param(other.id()).query(UUID.class).single();
+        UUID memberTier = publishedTier(owner, "Reading room");
+        UUID wrongTier = publishedTier(owner, "Collectors");
+        publishCreator(owner);
+        publishCreator(other);
+        JsonNode members = publish(owner, create(owner, "Member archive", "MEMBERS_ONLY", TEASER));
+        JsonNode foreign = publish(other, create(other, "Foreign archive", "MEMBERS_ONLY", TEASER));
+        JsonNode followerPost = publish(owner, create(owner, "Follower archive", "FOLLOWERS_ONLY", TEASER));
+        Map<String, Object> input = Map.of("title", "Tier archive", "audience", "SELECTED_TIERS", "teaser", TEASER,
+                "content", paragraph(PRIVATE_BODY));
+        JsonNode selected = publish(owner, read(write(post(POSTS), owner, withTier(input, memberTier)).andExpect(status().isCreated())));
+        when(entitlements.qualifyingTiers(eq(subscriber.id()), any(), any())).thenAnswer(call -> {
+            var creators = call.<List<UUID>>getArgument(1);
+            return creators.contains(ownerId) ? Map.of(ownerId, Set.of(memberTier)) : Map.of();
+        });
+        when(entitlements.qualifyingTiers(eq(follower.id()), any(), any())).thenReturn(Map.of(ownerId, Set.of(wrongTier)));
+
+        authenticated(get(publicPath(owner, members)), subscriber).andExpect(status().isOk())
+                .andExpect(header().string(CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.access").value("FULL_ACCESS"))
+                .andExpect(jsonPath("$.following").value(false))
+                .andExpect(jsonPath("$.content[0].spans[0].text").value(PRIVATE_BODY));
+        authenticated(get(publicPath(owner, selected)), subscriber).andExpect(status().isOk())
+                .andExpect(jsonPath("$.access").value("FULL_ACCESS"))
+                .andExpect(jsonPath("$.requiredTiers[0].id").value(memberTier.toString()))
+                .andExpect(jsonPath("$.requiredTiers[0].name").value("Reading room"));
+        assertLocked(authenticated(get(publicPath(owner, selected)), follower), TEASER);
+        assertLocked(authenticated(get(publicPath(other, foreign)), subscriber), TEASER);
+        assertLocked(authenticated(get(publicPath(owner, followerPost)), subscriber), TEASER);
+        assertLocked(mvc.perform(get(publicPath(owner, members))), TEASER);
+
+        authenticated(get(FEED), subscriber).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        write(put(CREATORS + "/" + owner.slug() + "/follow"), subscriber, null).andExpect(status().isNoContent());
+        write(put(CREATORS + "/" + other.slug() + "/follow"), subscriber, null).andExpect(status().isNoContent());
+        clearInvocations(entitlements);
+        ResultActions feed = authenticated(get(FEED), subscriber).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].access", hasItems("FULL_ACCESS", "LOCKED")));
+        assertSummaryDoesNotContainBody(feed);
+        verify(entitlements).qualifyingTiers(eq(subscriber.id()), org.mockito.ArgumentMatchers.argThat(
+                ids -> ids.size() == 2 && ids.containsAll(Set.of(ownerId, otherId))), any());
+        verifyNoMoreInteractions(entitlements);
+
+        write(post(CREATORS + "/me/tiers/" + memberTier + "/archive"), owner, null).andExpect(status().isOk());
+        authenticated(get(publicPath(owner, selected)), subscriber).andExpect(status().isOk())
+                .andExpect(jsonPath("$.access").value("FULL_ACCESS"))
+                .andExpect(jsonPath("$.requiredTiers").isEmpty());
+        assertLocked(authenticated(get(publicPath(owner, selected)), follower), TEASER);
+        transition(owner, selected, "unpublish").andExpect(status().isOk());
+        authenticated(get(publicPath(owner, selected)), subscriber).andExpect(status().isNotFound());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"javascript:alert(1)", "data:text/html,test", "file:///test", "//unsafe.example.test",
             "https://username@unsafe.example.test/"})
@@ -325,6 +393,7 @@ class PostIntegrationTest {
                 .andExpect(header().string(CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.access").value("LOCKED")).andExpect(jsonPath("$.teaser").value(teaser)));
         assertThat(locked.has("content")).isFalse();
+        assertThat(locked.has("attachments")).isFalse();
         assertThat(locked.toString()).doesNotContain(PRIVATE_BODY, "password", "example.test");
     }
 
