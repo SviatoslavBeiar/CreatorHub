@@ -225,6 +225,11 @@ class AuthorizationMigrationTest {
                     ) insert into stripe_paid_periods (invoice_id, subscription_id, period_start, period_end, verified_at)
                     select id, subscription_id, period_start, period_end, now() from renewal
                     """).param(EXISTING_SUBSCRIPTION).update();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            assertThat(phaseTwo.sql("select id from databasechangelog order by orderexecuted desc limit 1")
+                    .query(String.class).single()).isEqualTo("016-stripe-entitlement-evidence");
+            assertThat(phaseTwo.sql("select to_regclass('comments') is null").query(Boolean.class).single()).isTrue();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -232,7 +237,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("016-stripe-entitlement-evidence");
+                .query(String.class).single()).isEqualTo("017-community-engagement");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -279,6 +284,18 @@ class AuthorizationMigrationTest {
                     and p.period_start = '2026-01-01T00:00:00Z' and p.period_end = '2026-02-01T00:00:00Z'
                     and financial_verified_at is null and provider_test_clock is null
                 """).param(EXISTING_SUBSCRIPTION).query(String.class).single()).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void createsEmptyEngagementTablesOnThePopulatedPhaseTwelveSchema() {
+        assertThat(jdbc.sql("""
+                select (select count(*) from comments) + (select count(*) from post_likes)
+                    + (select count(*) from comment_likes) + (select count(*) from post_bookmarks)
+                """).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from posts where id = ?").param(EXISTING_POST).query(Long.class).single())
+                .isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from stripe_subscriptions where id = ?")
+                .param(EXISTING_SUBSCRIPTION).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

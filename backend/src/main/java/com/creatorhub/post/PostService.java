@@ -7,10 +7,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.creatorhub.auth.AuthSessions;
 import com.creatorhub.billing.entitlement.PaidMembershipEntitlements;
@@ -228,6 +230,33 @@ class PostService {
         PublicSummary summary = summaries(List.of(row), viewer, at).getFirst();
         return summary.access() == Access.FULL_ACCESS
                 ? summary.withContent(storage.content(row.id()), attachments.list(creator, row.id())) : summary;
+    }
+
+    @PreAuthorize("permitAll()")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<UUID, PostEngagementAccess> engagementPosts(Jwt jwt, Collection<UUID> ids) {
+        UUID viewer = viewer(jwt);
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Instant at = now();
+        List<PublicRow> rows = storage.publicPosts(ids, viewer, at);
+        Map<UUID, Set<UUID>> byCreator = paidTiers(rows, viewer, at);
+        var tiers = storage.selectedTiers(rows.stream().filter(row -> row.audience() == Audience.SELECTED_TIERS)
+                .map(PublicRow::id).toList());
+        return rows.stream().collect(Collectors.toUnmodifiableMap(PublicRow::id, row -> {
+            boolean fullAccess = access(row, byCreator.getOrDefault(row.creatorId(), Set.of()),
+                    tiers.getOrDefault(row.id(), List.of()).stream().map(SelectedTier::id).toList()) == Access.FULL_ACCESS;
+            var creator = new PostEngagementAccess.Creator(row.creator().slug(), row.creator().displayName(),
+                    row.creator().avatarUrl());
+            return new PostEngagementAccess(row.id(), row.slug(), row.title(), row.teaser(), row.audience().name(),
+                    row.publishedAt(), creator, fullAccess, row.owner());
+        }));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    public UUID requireEngagementViewer(Jwt jwt) {
+        return viewer(jwt);
     }
 
     @PreAuthorize("permitAll()")

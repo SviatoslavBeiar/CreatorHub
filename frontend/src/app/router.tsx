@@ -90,6 +90,13 @@ export const routes: RouteObject[] = [
           { path: 'creator/onboarding', element: <CreatorOnboardingPage /> },
           { path: 'following', element: <FollowingPage /> },
           {
+            path: 'saved',
+            lazy: async () => ({
+              Component: (await import('@/pages/saved-posts-page'))
+                .SavedPostsPage,
+            }),
+          },
+          {
             path: 'feed',
             lazy: async () => ({
               Component: (await import('@/pages/post-reader-pages'))

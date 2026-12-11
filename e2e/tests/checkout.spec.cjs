@@ -12,6 +12,7 @@ const checkouts = api + '/billing/checkout/sessions';
 const secret = process.env.STRIPE_PLATFORM_WEBHOOK_SECRET;
 const ownerPosts = api + '/creators/me/posts';
 const premiumBody = 'This synthetic premium article is available after verified payment.';
+const discussionBody = 'A synthetic discussion comment for paying members.';
 const documentBytes = Buffer.from('Synthetic premium document.\n');
 
 function audioFixture() {
@@ -167,8 +168,11 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
   expect((await published).ok()).toBe(true);
   const membersPost = await premiumPost(page, owner, slug, 'Members only browser article', 'MEMBERS_ONLY', [], true);
   const selectedPost = await premiumPost(page, owner, slug, 'Selected tier browser article', 'SELECTED_TIERS', [tier]);
+  const memberDiscussion = `${api}/posts/${membersPost.id}/comments`;
+  const selectedDiscussion = `${api}/posts/${selectedPost.id}/comments`;
   await expectLocked(await request.get(membersPost.api));
   await expectLocked(await request.get(selectedPost.api));
+  expect((await request.get(memberDiscussion)).status()).toBe(404);
 
   const monthly = await browser.newContext({ baseURL: origin });
   const annual = await browser.newContext({ baseURL: origin, colorScheme: 'dark', viewport: { width: 390, height: 844 } });
@@ -189,6 +193,7 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
       const buyer = await signIn(subscriber, account);
       const buyerHeaders = { Authorization: 'Bearer ' + buyer };
       await expectLocked(await subscriber.request.get(selectedPost.api, { headers: buyerHeaders }));
+      expect((await subscriber.request.get(selectedDiscussion, { headers: buyerHeaders })).status()).toBe(404);
       await subscriber.goto('/c/' + slug);
       await subscriber.getByRole('button', { name: interval, exact: true }).click();
       await subscriber.getByRole('button', { name: 'Join membership', exact: true }).click();
@@ -217,6 +222,15 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
           expect(response.status()).toBe(200);
           expect((await response.json()).access).toBe('FULL_ACCESS');
         }
+        await subscriber.goto(membersPost.page);
+        await subscriber.getByRole('textbox', { name: 'Write a comment', exact: true }).fill(discussionBody);
+        await subscriber.getByRole('button', { name: 'Post comment', exact: true }).click();
+        await expect(subscriber.getByText(discussionBody, { exact: true })).toBeVisible();
+        await subscriber.getByRole('button', { name: 'Like post', exact: true }).click();
+        await expect(subscriber.getByRole('button', { name: 'Unlike post', exact: true })).toBeVisible();
+        await subscriber.getByRole('button', { name: 'Save post', exact: true }).click();
+        await expect(subscriber.getByRole('button', { name: 'Remove bookmark', exact: true })).toBeVisible();
+        await subscriber.goto('/checkout/success?checkoutId=' + checkout.id);
         await subscriber.getByRole('region', { name: 'Checkout status' })
           .getByRole('link', { name: 'Payment history', exact: true }).click();
         await expect(subscriber.getByRole('heading', { name: 'Checkout Browser Tier', exact: true })).toBeVisible();
@@ -290,14 +304,18 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
         await signIn(subscriber, replacement);
         const protectedRequests = [];
         subscriber.on('request', (outgoing) => {
-          if (new URL(outgoing.url()).pathname.includes(membersPost.api + '/media/')) protectedRequests.push(outgoing);
+          const path = new URL(outgoing.url()).pathname;
+          if (path.includes(membersPost.api + '/media/') || path === memberDiscussion) protectedRequests.push(outgoing);
         });
         await subscriber.goto(membersPost.page);
         await expect(subscriber.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
         await expect(subscriber.getByText(premiumBody, { exact: true })).toHaveCount(0);
+        await expect(subscriber.getByText(discussionBody, { exact: true })).toHaveCount(0);
         await expect(subscriber.locator('video, audio')).toHaveCount(0);
         expect(protectedRequests).toHaveLength(0);
         expect((await subscriber.request.get(videoUrl, range)).status()).toBe(404);
+        await subscriber.goto('/saved');
+        await expect(subscriber.getByRole('link', { name: membersPost.title, exact: true })).toHaveCount(0);
       } else {
         const callback = '/checkout/cancel?checkoutId=' + checkout.id;
         await subscriber.goto(callback);
@@ -335,6 +353,9 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
       await higherMemberPage.goto(membersPost.page);
       await expect(higherMemberPage.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
       await expectLocked(await higherMemberPage.request.get(membersPost.api, { headers: higherHeaders }));
+      expect((await higherMemberPage.request.get(memberDiscussion, { headers: higherHeaders })).status()).toBe(404);
+      await higherMemberPage.getByRole('button', { name: 'Save post', exact: true }).click();
+      await expect(higherMemberPage.getByRole('button', { name: 'Remove bookmark', exact: true })).toBeVisible();
 
       const membershipList = api + '/users/me/memberships';
       const memberships = await higherMemberPage.request.get(membershipList, { headers: higherHeaders });
@@ -353,14 +374,22 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
       expect(failedRenewal).toEqual([expect.objectContaining({ paymentState: 'FAILED', amountPaidMinor: 0 })]);
       await higherMemberPage.reload();
       await expect(higherMemberPage.getByRole('heading', { name: 'This post is locked' })).toBeVisible();
+      await expect(higherMemberPage.getByText(discussionBody, { exact: true })).toHaveCount(0);
+      expect((await higherMemberPage.request.get(memberDiscussion, { headers: higherHeaders })).status()).toBe(404);
+      expect((await write(higherMemberPage.request, `${api}/posts/${membersPost.id}/like`, higherToken, undefined, 'PUT')).status()).toBe(404);
+      await higherMemberPage.goto('/saved');
+      const saved = higherMemberPage.locator('article').filter({ has: higherMemberPage.getByRole('link', { name: membersPost.title, exact: true }) });
+      await expect(saved).toContainText('Locked');
 
       await deliverPaymentEvent(request, 'invoice.paid', renewal);
-      await higherMemberPage.reload();
+      await higherMemberPage.goto(membersPost.page);
       await expect(higherMemberPage.getByText(premiumBody, { exact: true })).toBeVisible();
+      await expect(higherMemberPage.getByText(discussionBody, { exact: true })).toBeVisible();
       expect((await invoices()).filter((invoice) => invoice.billingReason === 'subscription_cycle')).toEqual([
         expect.objectContaining({ id: failedRenewal[0].id, paymentState: 'PAID', amountPaidMinor: 3500 }),
       ]);
       await expectLocked(await higherMemberPage.request.get(selectedPost.api, { headers: higherHeaders }));
+      expect((await higherMemberPage.request.get(selectedDiscussion, { headers: higherHeaders })).status()).toBe(404);
     } finally { await other.close(); }
   } finally {
     await monthly.close();

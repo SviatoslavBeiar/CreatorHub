@@ -10,6 +10,12 @@ import { useMemberships } from '@/features/billing/subscription-queries';
 import { useOwnCreator } from '@/features/creator/creator-queries';
 import { CreatorPagination } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
+import { Discussion } from '@/features/engagement/discussion';
+import {
+  useEngagement,
+  useResetDiscussion,
+} from '@/features/engagement/engagement-queries';
+import { PostEngagementBar } from '@/features/engagement/post-engagement';
 import { PostAttachments } from '@/features/media/media-delivery';
 import { usePublicMemberships } from '@/features/membership/membership-queries';
 import type { PublicPostDetail } from '@/features/post/post-api';
@@ -232,61 +238,87 @@ function Reader({
       isConcealedPost(own.error));
   const followerAudience = post.audience === 'FOLLOWERS_ONLY';
   const creatorPath = `/c/${encodeURIComponent(post.creator.slug)}`;
+  const postPath = `${creatorPath}/posts/${encodeURIComponent(post.slug)}`;
+  const engagement = useEngagement([post.id]);
+  const recoverEngagement = useResetDiscussion(post.id, recheckAccess);
   return (
-    <article className="surface post-reader">
-      <PostAuthor creator={post.creator} />
-      <div className="post-meta">
-        <PostDate value={post.publishedAt} />
-        <span className="badge">{audienceLabels[post.audience]}</span>
-      </div>
-      <h1>{post.title}</h1>
-      <PostTags tags={post.tags} creatorSlug={post.creator.slug} />
-      {post.teaser && <p className="post-teaser">{post.teaser}</p>}
-      {post.access === 'LOCKED' ? (
-        <section className="post-locked">
-          <h2>This post is locked</h2>
-          {followerAudience ? (
-            <>
-              <p>Follow this creator to read the full post.</p>
-              {canFollow && (
-                <FollowButton
-                  slug={post.creator.slug}
-                  following={post.following}
-                />
-              )}
-              {!viewer && (
-                <Link
-                  className="button button-primary justify-self-start"
-                  to="/login"
-                >
-                  Sign in to follow
-                </Link>
-              )}
-            </>
-          ) : (
-            <LockedMembership post={post} />
-          )}
-        </section>
-      ) : (
-        <>
-          <RichTextRenderer content={post.content} />
-          <PostAttachments
-            attachments={post.attachments}
-            publicPost={{ creatorSlug: post.creator.slug, postSlug: post.slug }}
-            onAccessDenied={recheckAccess}
-          />
-          {followerAudience && canFollow && (
-            <FollowButton slug={post.creator.slug} following={post.following} />
-          )}
-        </>
+    <>
+      <article className="surface post-reader">
+        <PostAuthor creator={post.creator} />
+        <div className="post-meta">
+          <PostDate value={post.publishedAt} />
+          <span className="badge">{audienceLabels[post.audience]}</span>
+        </div>
+        <h1>{post.title}</h1>
+        <PostTags tags={post.tags} creatorSlug={post.creator.slug} />
+        {post.teaser && <p className="post-teaser">{post.teaser}</p>}
+        {post.access === 'LOCKED' ? (
+          <section className="post-locked">
+            <h2>This post is locked</h2>
+            {followerAudience ? (
+              <>
+                <p>Follow this creator to read the full post.</p>
+                {canFollow && (
+                  <FollowButton
+                    slug={post.creator.slug}
+                    following={post.following}
+                  />
+                )}
+                {!viewer && (
+                  <Link
+                    className="button button-primary justify-self-start"
+                    to="/login"
+                  >
+                    Sign in to follow
+                  </Link>
+                )}
+              </>
+            ) : (
+              <LockedMembership post={post} />
+            )}
+          </section>
+        ) : (
+          <>
+            <RichTextRenderer content={post.content} />
+            <PostAttachments
+              attachments={post.attachments}
+              publicPost={{
+                creatorSlug: post.creator.slug,
+                postSlug: post.slug,
+              }}
+              onAccessDenied={recheckAccess}
+            />
+            {followerAudience && canFollow && (
+              <FollowButton
+                slug={post.creator.slug}
+                following={post.following}
+              />
+            )}
+          </>
+        )}
+        <PostEngagementBar
+          postId={post.id}
+          postPath={postPath}
+          fullAccess={post.access === 'FULL_ACCESS'}
+          status={engagement.isSuccess ? engagement.data[0] : undefined}
+          onAccessDenied={recoverEngagement}
+        />
+        <Link
+          className="text-link justify-self-start"
+          to={`${creatorPath}/posts`}
+        >
+          More from this creator
+        </Link>
+      </article>
+      {post.access === 'FULL_ACCESS' && (
+        <Discussion
+          key={post.id}
+          postId={post.id}
+          postPath={postPath}
+          recheckAccess={recheckAccess}
+        />
       )}
-      <Link
-        className="text-link justify-self-start"
-        to={`${creatorPath}/posts`}
-      >
-        More from this creator
-      </Link>
-    </article>
+    </>
   );
 }
 

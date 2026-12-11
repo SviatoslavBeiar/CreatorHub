@@ -98,6 +98,7 @@ export function AppLayout({ user }: { user: Account }) {
           <NavLink to="/discover/creators">Discover creators</NavLink>
           <NavLink to="/following">Following</NavLink>
           <NavLink to="/feed">Following feed</NavLink>
+          <NavLink to="/saved">Saved posts</NavLink>
           <NavLink to="/settings/profile">Profile settings</NavLink>
           <NavLink to="/settings/privacy">Privacy settings</NavLink>
           <NavLink to="/settings/security">Security settings</NavLink>

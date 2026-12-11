@@ -72,4 +72,6 @@ The separate Stripe platform webhook accepts only signed Sandbox billing snapsho
 
 Premium access is calculated from verified current paid service periods. Known adjustments and unresolved proof deny that invoice's coverage. Content details and byte requests check current eligibility and return private no-store responses. A short-lived path-scoped media cookie cannot override session revocation, expired coverage or a changed post audience. A request already streaming may finish, and previously delivered bytes cannot be recalled. [Entitlement ADR](adr/0016-paid-content-entitlements.md)
 
+Discussion uses the current full-post access decision on each request. Comments render as text and use the ordinary profile privacy predicate for author summaries. Creator actions apply to their own published posts. Author or reactor cleanup can run after access ends and reveals no protected metadata. Bookmark and engagement responses are private and non-cacheable. State changes use the existing trusted-origin and CSRF controls. [Engagement ADR](adr/0017-community-engagement.md)
+
 [API contract](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) · [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)

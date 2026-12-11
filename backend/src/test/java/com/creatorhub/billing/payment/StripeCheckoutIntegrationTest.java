@@ -40,6 +40,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -59,8 +60,10 @@ import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpHeaders.ORIGIN;
 import static org.springframework.http.HttpHeaders.SET_COOKIE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -427,6 +430,70 @@ class StripeCheckoutIntegrationTest {
     }
 
     @Test
+    void engagementUsesCurrentVerifiedPaidPeriodAndPermitsPrivateRemovalAfterLossOfAccess() throws Exception {
+        Coverage coverage = paidCoverage(Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(30));
+        Fixture fixture = coverage.fixture();
+        UUID postId = discussionPost(coverage.creator(), "member-discussion", "SELECTED_TIERS");
+        jdbc.sql("insert into post_tiers(post_id, creator_id, tier_id) values (?, ?, ?)")
+                .params(postId, coverage.creator(), coverage.tier()).update();
+        UUID foreignCreator = jdbc.sql("select id from creator_profiles where user_id = ?")
+                .param(fixture().creator().id()).query(UUID.class).single();
+        UUID foreign = discussionPost(foreignCreator, "foreign-discussion", "MEMBERS_ONLY");
+        UUID wrongTier = jdbc.sql("""
+                insert into membership_tiers(creator_id,name,description,sort_order)
+                values (?, 'Different tier', 'An unrelated tier', 1) returning id
+                """).param(coverage.creator()).query(UUID.class).single();
+        UUID wrongTierPost = discussionPost(coverage.creator(), "different-tier-discussion", "SELECTED_TIERS");
+        jdbc.sql("insert into post_tiers(post_id, creator_id, tier_id) values (?, ?, ?)")
+                .params(wrongTierPost, coverage.creator(), wrongTier).update();
+
+        String path = "/api/v1/posts/" + postId;
+        UUID comment = UUID.randomUUID();
+        write(fixture.buyer(), path + "/comments", Map.of("id", comment, "body", "Protected discussion fixture"))
+                .andExpect(status().isCreated());
+        mutate(fixture.buyer(), put(path + "/like")).andExpect(status().isNoContent());
+        mutate(fixture.buyer(), put(path + "/bookmark")).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/comments").header(AUTHORIZATION, bearer(fixture.buyer())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].body").value("Protected discussion fixture"));
+        mvc.perform(get(path + "/comments")).andExpect(status().isNotFound());
+        mvc.perform(get(path + "/comments").header(AUTHORIZATION, bearer(fixture.stranger()))).andExpect(status().isNotFound());
+        for (UUID denied : List.of(foreign, wrongTierPost)) {
+            mvc.perform(get("/api/v1/posts/" + denied + "/comments").header(AUTHORIZATION, bearer(fixture.buyer())))
+                    .andExpect(status().isNotFound());
+        }
+
+        jdbc.sql("update stripe_invoices set provider_test_clock = true where stripe_invoice_id = ?")
+                .param(coverage.payment().invoiceId()).update();
+        mvc.perform(get(path + "/comments").header(AUTHORIZATION, bearer(fixture.buyer()))).andExpect(status().isNotFound());
+        jdbc.sql("update stripe_invoices set provider_test_clock = false, financial_validity = 'DISPUTED' where stripe_invoice_id = ?")
+                .param(coverage.payment().invoiceId()).update();
+        mvc.perform(get(path + "/comments").header(AUTHORIZATION, bearer(fixture.buyer()))).andExpect(status().isNotFound());
+        jdbc.sql("update stripe_invoices set financial_validity = 'VALID' where stripe_invoice_id = ?")
+                .param(coverage.payment().invoiceId()).update();
+        mvc.perform(get(path + "/comments").header(AUTHORIZATION, bearer(fixture.buyer()))).andExpect(status().isOk());
+
+        jdbc.sql("update stripe_subscriptions set cancel_at_period_end = true, cancel_at = now() - interval '1 second' where checkout_id = ?")
+                .param(coverage.checkout()).update();
+        mvc.perform(get(path + "/comments").header(AUTHORIZATION, bearer(fixture.buyer()))).andExpect(status().isNotFound());
+        write(fixture.buyer(), path + "/comments", Map.of("id", UUID.randomUUID(), "body", "Expired access"))
+                .andExpect(status().isNotFound());
+        mutate(fixture.buyer(), put(path + "/like")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/users/me/bookmarks").header(AUTHORIZATION, bearer(fixture.buyer())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].post.fullAccess").value(false));
+        mutate(fixture.buyer(), delete(path + "/like")).andExpect(status().isNoContent());
+        mutate(fixture.buyer(), delete("/api/v1/comments/" + comment)).andExpect(status().isNoContent());
+    }
+
+    private UUID discussionPost(UUID creator, String slug, String audience) {
+        return jdbc.sql("""
+                insert into posts(creator_id, slug, title, teaser, content, status, audience, first_published_at, published_at)
+                values (?, ?, 'Protected discussion', 'Public discussion preview',
+                    '[{"type":"paragraph","spans":[{"text":"Synthetic content"}]}]'::jsonb,
+                    'PUBLISHED', ?, now(), now()) returning id
+                """).params(creator, slug, audience).query(UUID.class).single();
+    }
+
+    @Test
     void leavesUnpaidGapsAndDeniesAnInvoiceWithConflictingPaymentRows() throws Exception {
         Coverage coverage = paidCoverage();
         String suffix = compact(coverage.checkout());
@@ -534,11 +601,14 @@ class StripeCheckoutIntegrationTest {
     }
 
     private Coverage paidCoverage() throws Exception {
+        return paidCoverage(Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(30));
+    }
+
+    private Coverage paidCoverage(Instant start) throws Exception {
         Fixture fixture = fixture();
         UUID checkoutId = start(fixture);
         String suffix = compact(checkoutId);
         String provider = "sub_" + suffix;
-        Instant start = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(30);
         Instant end = start.plusSeconds(600);
         var payment = new PaymentEvidence.Payment("in_" + suffix, "inpay_" + suffix, "pi_" + suffix,
                 "ch_" + suffix, "tr_" + suffix, "fee_" + suffix, 50L, start.minusSeconds(60));
@@ -601,6 +671,14 @@ class StripeCheckoutIntegrationTest {
         return mvc.perform(post(path).header(AUTHORIZATION, bearer(actor)).header(ORIGIN, "http://127.0.0.1:3000")
                 .cookie(new Cookie("CH-API-XSRF", cookie)).header("X-XSRF-TOKEN", json.readTree(csrf.getContentAsByteArray()).path("token").stringValue())
                 .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(body)));
+    }
+
+    private ResultActions mutate(Identity actor, MockHttpServletRequestBuilder request) throws Exception {
+        var csrf = mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
+        String cookie = csrf.getHeader(SET_COOKIE).split(";", 2)[0].split("=", 2)[1];
+        return mvc.perform(request.header(AUTHORIZATION, bearer(actor)).header(ORIGIN, "http://127.0.0.1:3000")
+                .cookie(new Cookie("CH-API-XSRF", cookie))
+                .header("X-XSRF-TOKEN", json.readTree(csrf.getContentAsByteArray()).path("token").stringValue()));
     }
 
     private ResultActions webhook(String body) throws Exception {

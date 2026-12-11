@@ -249,7 +249,7 @@ Use the resolved Stripe account context ID and `livemode` across provider record
 
 Use restrictive financial foreign keys and validate context and currency consistency across linked records. Tie refund and fee adjustments to the same payment. Within a locked transaction, prevent cumulative successful refunds or reversals from exceeding their source amount. Append corrections as adjustments and retain provider references for reconciliation. Deduplicate both webhook delivery and the business effect because distinct events can describe the same operation. Delay physical deletion of referenced accounts until the financial retention policy permits it. Use atomic transitions with row-level locks for financial effects. Add optimistic version fields only when an editing workflow needs stale-write detection. [Payments design](payments.md)
 
-## Community, messaging, and operations (planned)
+## Community engagement (implemented in 017)
 
 ```mermaid
 erDiagram
@@ -260,8 +260,23 @@ erDiagram
     users ||--o{ post_likes : likes
     comments ||--o{ comment_likes : receives
     users ||--o{ comment_likes : likes
-    posts ||--o{ bookmarks : saved_as
-    users ||--o{ bookmarks : saves
+    posts ||--o{ post_bookmarks : saved_as
+    users ||--o{ post_bookmarks : saves
+```
+
+| Table | Access and integrity |
+| --- | --- |
+| `comments` | Post and author foreign keys. A composite foreign key requires a parent that is a root of the same post. A partial unique index on the post permits one pinned visible root. Thread queries use `(post_id, parent_id, created_at, id)`. Author deletion keeps the thread row and clears the text. |
+| `post_likes` | Composite primary key `(post_id, user_id)` and a reverse user index. |
+| `comment_likes` | Composite primary key `(comment_id, user_id)` and a reverse user index. |
+| `post_bookmarks` | Composite primary key `(user_id, post_id)` and `(user_id, saved_at DESC, post_id DESC)` for page retrieval. An additional index supports post deletion. |
+
+Engagement owns these tables. Post withdrawal and account restrictions leave the relationships in place and current policy governs visibility. Genuine hard deletion of a parent post cascades its engagement, comments restrict hard deletion of their author, and likes and bookmarks cascade with the referenced records. Counts come from indexed relationships and include only visible discussion.
+
+## Notifications and operations (planned)
+
+```mermaid
+erDiagram
     users ||--o{ notifications : receives
     users ||--o{ notification_preferences : sets
     users ||--o{ reports : submits
@@ -280,14 +295,10 @@ erDiagram
 
 | Table | Owner | Target columns and access paths |
 | --- | --- | --- |
-| `comments` | `community` | `post_id`, `author_user_id`, optional `parent_comment_id`, `body`, status, audit timestamps and optional `deleted_at`. FK `(parent_comment_id, post_id)` to `comments(id, post_id)` keeps replies on the same post. Index `(post_id, parent_comment_id, created_at, id)` for threads. Prevent parent cycles by allowing parents only on creation and excluding self-parenting. |
-| `post_likes` | `community` | `post_id`, `user_id`, `created_at`, unique pair, reverse by user for deletion and activity lookups. |
-| `comment_likes` | `community` | `comment_id`, `user_id`, `created_at`, unique pair, reverse by user. |
-| `bookmarks` | `community` | `user_id`, `post_id`, `created_at`, unique pair, `(user_id, created_at, id)` for saved items and reverse by post. |
 | `notifications` | `notification` | `recipient_user_id`, `kind`, optional logical `source_event_id`, narrowly shaped JSONB template parameters, `created_at`, optional `read_at`. Unique `(recipient_user_id, kind, source_event_id)` for identified events. Index `(recipient_user_id, created_at DESC, id)` and unread rows by recipient. |
 | `notification_preferences` | `notification` | `user_id`, `kind`, `channel`, `enabled`, `updated_at`. Unique `(user_id, kind, channel)` for recipient-specific preference. |
 | `reports` | `moderation` | `reporter_user_id`, exactly one of `target_user_id`, `target_post_id`, `target_comment_id`, `reason_code`, optional description, status and audit timestamps. Each target has a real FK. Index `(status, created_at, id)` for review and target lookups for repeat reports. |
 | `moderation_actions` | `moderation` | `report_id`, `actor_user_id`, `action`, `reason_code`, `occurred_at`. Index `(report_id, occurred_at, id)`. Changes to a user's status or content visibility go through the owning module. |
 | `outbox_events` | Shared database infrastructure, originating module owns each event | `aggregate_type`, `aggregate_id`, `event_type`, `schema_version`, immutable JSONB payload, `created_at`, optional `published_at`, `attempt_count`, optional `next_attempt_at`. Index unpublished work by next-attempt time and ID. Write the event within the owning transaction. Consumers deduplicate by event ID. |
 
-Likes, bookmarks, preferences and recipient-owned notifications cascade with their parents. Soft-delete comments and posts when conversation or moderation history references them. Reports and moderation actions restrict deletion of referenced records. Outbox resource IDs deliberately have no polymorphic FK to business tables. Analytics initially reads approved projections and owns no source-of-truth tables.
+Preferences and recipient-owned notifications will cascade with their parents. Reports and moderation actions will restrict deletion of referenced records. Outbox resource IDs deliberately have no polymorphic FK to business tables. Analytics initially reads approved projections and owns no source-of-truth tables.

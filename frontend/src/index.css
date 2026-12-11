@@ -1445,6 +1445,82 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+.engagement-bar,
+.engagement-discussion,
+.engagement-comments,
+.engagement-comment,
+.engagement-form,
+.engagement-sort,
+.engagement-replies {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.engagement-bar {
+  padding-block: 0.7rem 0.2rem;
+  border-top: 1px solid var(--border);
+}
+.engagement-bar .button-row,
+.engagement-author {
+  align-items: center;
+}
+.engagement-author {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.engagement-author .profile-image-avatar,
+.engagement-author .profile-image-avatar .avatar {
+  width: 2rem;
+  height: 2rem;
+}
+.engagement-author p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.engagement-discussion {
+  scroll-margin-top: 1rem;
+}
+.engagement-sort {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+.engagement-comment {
+  border-top: 1px solid var(--border);
+  padding: 1rem 0 0;
+}
+.engagement-body {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.engagement-replies,
+.engagement-comment > div:has(.engagement-form) {
+  padding-inline-start: clamp(0.5rem, 3vw, 1.25rem);
+  border-inline-start: 2px solid var(--border);
+}
+.engagement-input {
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+textarea.engagement-input {
+  width: 100%;
+  resize: vertical;
+}
+.engagement-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.engagement-bar .button[aria-pressed='true'],
+.engagement-actions .button[aria-pressed='true'] {
+  color: var(--accent-foreground);
+  background: var(--accent-surface);
+}
 .post-editor-fieldset > legend,
 .post-block > legend {
   font-weight: 680;

@@ -1,0 +1,13 @@
+# ADR 0017. Engagement follows current post access
+
+The engagement module owns comments, moderation state, likes and bookmarks. It uses `PostEngagement` to resolve discoverable posts and their existing audience decisions in batches. The post boundary reads verified entitlements from PostgreSQL. Discussion and interaction requests do not contact Stripe. Staff authority alone confers no protected discussion access.
+
+Comments are plain text, with a 2,000-code-point limit and a 32 KiB JSON input limit. A root can have one level of replies in the same post. Lists page roots and replies independently, up to 50 at a time, with stable ordering by time and ID and optional like count sorting. A visible root can be pinned by the post owner and is removed from ordinary root pagination. Hiding a root suppresses its entire thread, including if its author later deletes it. Otherwise, author deletion removes the body and keeps a safe placeholder when visible replies need a parent. Creators can restore a comment they hid while author-deleted content stays deleted. Hidden and deleted bodies are excluded from reader and moderation responses.
+
+Comment creation accepts a client-generated operation UUID. Explicit desired-state like and bookmark writes are idempotent. Authors can remove their own historical comments and reactions after access changes. These cleanup operations reveal no protected post data. Creator moderation checks both published post ownership and comment association. Account and profile visibility determine whether an author can be identified through their ordinary display name and authorized avatar.
+
+Bookmarks belong to the authenticated viewer. A discoverable locked post can be saved without unlocking it or exposing its discussion or media. Saved Posts re-evaluates access and returns no private metadata when a post becomes unavailable. Bookmark counts and other users' saved entries are private. Locked posts withhold discussion and like counts. Viewer-specific responses use private no-store semantics, and client queries are scoped to the current account and discarded on sign-out.
+
+Future notification work can observe committed comment, reply and like creations at the engagement service boundary. Producers should distinguish an actual insert from an idempotent repeat. A later phase can add durable delivery once it has a concrete notification use case.
+
+Per-account fixed-window limits default to 20 comment writes, 90 reactions, 60 bookmark writes and 60 moderation writes per minute. Configure the `creatorhub.engagement.rate` properties to tune them. The bounded in-process limiter returns `Retry-After` on HTTP 429. Each running instance maintains its own counters.

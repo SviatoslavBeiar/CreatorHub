@@ -104,6 +104,15 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.DELETE, AUTH + "/sessions/*").authenticated()
                         .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, USERS + "/me/bookmarks").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/posts/engagement", "/api/v1/posts/*/comments",
+                                "/api/v1/posts/*/comments/*/replies").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/posts/*/comments").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/comments/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/posts/*/like", "/api/v1/posts/*/bookmark",
+                                "/api/v1/comments/*/like").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/posts/*/like", "/api/v1/posts/*/bookmark",
+                                "/api/v1/comments/*", "/api/v1/comments/*/like").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/payments", USERS + "/me/payments/*",
                                 USERS + "/me/memberships", USERS + "/me/memberships/*",
                                 USERS + "/me/memberships/*/invoices", CHECKOUT + "/*").authenticated()
