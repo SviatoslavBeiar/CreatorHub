@@ -73,6 +73,9 @@ class PostIntegrationTest {
     private static final String CREATORS = "/api/v1/creators";
     private static final String POSTS = CREATORS + "/me/posts";
     private static final String FEED = "/api/v1/feed/following";
+    private static final String ENGAGEMENT = "/api/v1/posts";
+    private static final String COMMENTS = "/api/v1/comments";
+    private static final String BOOKMARKS = "/api/v1/users/me/bookmarks";
     private static final String PRIVATE_BODY = "Distinct body marker for audience authorization";
     private static final String TEASER = "A deliberately public preview of studio notes";
 
@@ -152,12 +155,18 @@ class PostIntegrationTest {
         publishCreator(owner);
         JsonNode followers = publish(owner, create(owner, "Follower note", "FOLLOWERS_ONLY", TEASER));
         JsonNode members = publish(owner, create(owner, "Member note", "MEMBERS_ONLY", "A different teaser"));
+        String followerDiscussion = commentsPath(followers);
+        write(post(followerDiscussion), owner, Map.of("id", UUID.randomUUID(), "body", "A follower-only comment"))
+                .andExpect(status().isCreated());
+        authenticated(get(followerDiscussion), viewer).andExpect(status().isNotFound());
         mvc.perform(get(FEED)).andExpect(status().isUnauthorized());
         authenticated(get(FEED), viewer).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         String followerURL = publicPath(owner, followers);
         assertLocked(mvc.perform(get(followerURL)), TEASER);
         assertLocked(authenticated(get(followerURL), viewer), TEASER);
         write(put(CREATORS + "/" + owner.slug() + "/follow"), viewer, null).andExpect(status().isNoContent());
+        authenticated(get(followerDiscussion), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].body").value("A follower-only comment"));
         authenticated(get(followerURL), viewer).andExpect(status().isOk())
                 .andExpect(jsonPath("$.access").value("FULL_ACCESS"))
                 .andExpect(jsonPath("$.following").value(true))
@@ -167,6 +176,7 @@ class PostIntegrationTest {
                 .andExpect(jsonPath("$.total").value(2));
         assertSummaryDoesNotContainBody(feed);
         write(delete(CREATORS + "/" + owner.slug() + "/follow"), viewer, null).andExpect(status().isNoContent());
+        authenticated(get(followerDiscussion), viewer).andExpect(status().isNotFound());
         assertLocked(authenticated(get(followerURL), viewer), TEASER);
         authenticated(get(FEED), viewer).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
     }
@@ -182,6 +192,9 @@ class PostIntegrationTest {
         publishCreator(owner);
         JsonNode published = publish(owner, draft);
         String path = publicPath(owner, published);
+        write(post(commentsPath(published)), owner, Map.of("id", UUID.randomUUID(), "body", "Staff cannot view this paid discussion"))
+                .andExpect(status().isCreated());
+        authenticated(get(commentsPath(published)), staff).andExpect(status().isNotFound());
         assertLocked(authenticated(get(path), staff), TEASER);
         assertLocked(authenticated(get(path), other), TEASER);
         assertLocked(mvc.perform(get(path)), TEASER);
@@ -370,6 +383,235 @@ class PostIntegrationTest {
                 .andExpect(status().isNoContent());
         authenticated(get(ownerPath(first)), owner).andExpect(status().isNotFound());
         assertThat(jdbc.sql("select count(*) from post_tags").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void commentsArePlainTextIdempotentAndAuthorControlled() throws Exception {
+        Account owner = creator("discussion-author");
+        Account author = account("private-commenter");
+        Account other = account("another-commenter", "ADMIN");
+        publishCreator(owner);
+        JsonNode published = publish(owner, create(owner, "Public discussion", "PUBLIC", ""));
+        String path = commentsPath(published);
+        UUID comment = UUID.randomUUID();
+        String literal = "<script>alert(1)</script> Zażółć 😀";
+
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content(json.writeValueAsString(
+                Map.of("id", comment, "body", literal)))).andExpect(status().isForbidden());
+        authenticated(post(path).contentType(APPLICATION_JSON).content(json.writeValueAsString(
+                Map.of("id", comment, "body", literal))), author).andExpect(status().isForbidden());
+        write(post(path), author, Map.of("id", comment, "body", " \r\n")).andExpect(status().isBadRequest());
+        write(post(path), author, Map.of("id", comment, "body", "a".repeat(2001))).andExpect(status().isBadRequest());
+        var saved = read(write(post(path), author, Map.of("id", comment, "body", "  " + literal + "  "))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.body").value(literal)));
+        write(post(path), author, Map.of("id", comment, "body", literal))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(comment.toString()));
+        write(post(path), other, Map.of("id", comment, "body", literal)).andExpect(status().isConflict());
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(header().string(CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].body").value(literal))
+                .andExpect(jsonPath("$.items[0].author.displayName").value("Community member"))
+                .andExpect(jsonPath("$.items[0].author.avatarUrl").doesNotExist())
+                .andExpect(jsonPath("$.items[0].author.email").doesNotExist());
+        write(patch(COMMENTS + "/" + comment), other, Map.of("body", "Staff rewrite", "version", version(saved)))
+                .andExpect(status().isNotFound());
+        var updated = read(write(patch(COMMENTS + "/" + comment), author,
+                Map.of("body", "Edited fixture", "version", version(saved))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.editedAt").exists()));
+        assertThat(updated.path("createdAt").asString()).isEqualTo(saved.path("createdAt").asString());
+        write(patch(COMMENTS + "/" + comment), author, Map.of("body", "Stale edit", "version", version(saved)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void boundedRepliesHideAndRestoreAsOneThreadAndSurviveAuthorDeletion() throws Exception {
+        Account owner = creator("discussion-owner");
+        Account otherOwner = creator("unrelated-moderator");
+        Account author = account("thread-author");
+        Account reader = account("thread-reader");
+        publishCreator(owner);
+        var article = publish(owner, create(owner, "Threaded discussion", "PUBLIC", ""));
+        var second = publish(owner, create(owner, "A different post", "PUBLIC", ""));
+        String path = commentsPath(article);
+        UUID root = UUID.randomUUID(), reply = UUID.randomUUID();
+        write(post(path), author, Map.of("id", root, "body", "Original root")).andExpect(status().isCreated());
+        write(post(path), reader, Map.of("id", reply, "body", "Visible reply", "parentId", root)).andExpect(status().isCreated());
+        write(post(path), reader, Map.of("id", UUID.randomUUID(), "body", "Too deep", "parentId", reply))
+                .andExpect(status().isNotFound());
+        write(post(commentsPath(second)), reader, Map.of("id", UUID.randomUUID(), "body", "Wrong post", "parentId", root))
+                .andExpect(status().isNotFound());
+        var invalidReply = jdbc.sql("""
+                insert into comments (id, post_id, author_id, parent_id, body, created_at)
+                values (?, ?, ?, ?, 'Invalid direct reply', now())
+                """);
+        assertThatThrownBy(() -> invalidReply.params(UUID.randomUUID(), UUID.fromString(second.path("id").asString()),
+                reader.id(), root).update()).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_comments_parent_root");
+        assertThatThrownBy(() -> jdbc.sql("""
+                insert into comments (id, post_id, author_id, parent_id, body, created_at)
+                values (?, ?, ?, ?, 'Invalid depth', now())
+                """).params(UUID.randomUUID(), UUID.fromString(article.path("id").asString()), reader.id(), reply).update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("fk_comments_parent_root");
+        String replies = path + "/" + root + "/replies";
+        mvc.perform(get(replies).param("size", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(reply.toString()));
+        String moderation = ownerPath(article) + "/comments/" + root;
+        write(post(moderation + "/hide"), otherOwner, null).andExpect(status().isNotFound());
+        write(post(moderation + "/hide"), owner, null).andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(replies)).andExpect(status().isNotFound());
+        write(put(COMMENTS + "/" + reply + "/like"), author, null).andExpect(status().isNotFound());
+        write(post(moderation + "/restore"), owner, null).andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].replyCount").value(1));
+        write(delete(COMMENTS + "/" + root), author, null).andExpect(status().isNoContent());
+        write(delete(COMMENTS + "/" + root), author, null).andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].status").value("DELETED"))
+                .andExpect(jsonPath("$.items[0].body").doesNotExist());
+        mvc.perform(get(replies)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].body").value("Visible reply"));
+        assertThat(write(post(moderation + "/restore"), owner, null).andReturn().getResponse().getStatus())
+                .isIn(404, 409);
+
+        UUID hiddenRoot = UUID.randomUUID();
+        write(post(path), author, Map.of("id", hiddenRoot, "body", "A later hidden root")).andExpect(status().isCreated());
+        write(post(path), reader, Map.of("id", UUID.randomUUID(), "parentId", hiddenRoot, "body", "Reply to hide with root"))
+                .andExpect(status().isCreated());
+        String hiddenModeration = ownerPath(article) + "/comments/" + hiddenRoot;
+        write(post(hiddenModeration + "/hide"), owner, null).andExpect(status().isNoContent());
+        write(delete(COMMENTS + "/" + hiddenRoot), author, null).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/" + hiddenRoot + "/replies")).andExpect(status().isNotFound());
+        write(post(hiddenModeration + "/restore"), owner, null).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void reactionsAndPinsConvergeUnderConcurrentRequests() throws Exception {
+        Account owner = creator("pin-owner");
+        Account viewer = account("pin-reader");
+        publishCreator(owner);
+        var article = publish(owner, create(owner, "Pin discussion", "PUBLIC", ""));
+        String path = commentsPath(article);
+        String postId = article.path("id").asString();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        var firstRequest = Map.of("id", first, "body", "First root");
+        assertThat(race(() -> write(post(path), viewer, firstRequest), () -> write(post(path), viewer, firstRequest)))
+                .containsExactly(201, 201);
+        write(post(path), viewer, Map.of("id", second, "body", "Second root")).andExpect(status().isCreated());
+        mvc.perform(get(path).param("sort", "OLDEST").param("size", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(first.toString()));
+        mvc.perform(get(path).param("sort", "NEWEST").param("size", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(second.toString()));
+        mvc.perform(get(path).param("size", "500")).andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("sort", "unrecognized")).andExpect(status().isBadRequest());
+        String pin = ownerPath(article) + "/pinned-comment";
+        assertThat(race(() -> write(put(pin), owner, Map.of("commentId", first)),
+                () -> write(put(pin), owner, Map.of("commentId", second)))).containsExactly(204, 204);
+        var firstPage = read(mvc.perform(get(path).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pinned.pinned").value(true)));
+        assertThat(firstPage.path("items").get(0).path("id").asString()).isNotEqualTo(firstPage.path("pinned").path("id").asString());
+        mvc.perform(get(path).param("page", "1").param("size", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pinned").doesNotExist()).andExpect(jsonPath("$.items").isEmpty());
+        UUID winner = UUID.fromString(firstPage.path("pinned").path("id").asString());
+        write(post(ownerPath(article) + "/comments/" + winner + "/hide"), owner, null).andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.pinned").doesNotExist());
+
+        String like = ENGAGEMENT + "/" + postId + "/like";
+        assertThat(race(() -> write(put(like), viewer, null), () -> write(put(like), viewer, null))).containsExactly(204, 204);
+        assertThat(jdbc.sql("select count(*) from post_likes where post_id = ?").param(UUID.fromString(postId))
+                .query(Long.class).single()).isEqualTo(1);
+        authenticated(get(ENGAGEMENT + "/engagement").param("postId", postId), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].likeCount").value(1)).andExpect(jsonPath("$[0].liked").value(true));
+        write(delete(like), viewer, null).andExpect(status().isNoContent());
+        write(delete(like), viewer, null).andExpect(status().isNoContent());
+        String commentLike = COMMENTS + "/" + (winner.equals(first) ? second : first) + "/like";
+        assertThat(race(() -> write(put(commentLike), viewer, null), () -> write(put(commentLike), viewer, null)))
+                .containsExactly(204, 204);
+        mvc.perform(get(path).param("sort", "MOST_LIKED")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].likeCount").value(1));
+        write(delete(commentLike), viewer, null).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void privateBookmarksKeepLockedTeasersAndRedactWithdrawnPosts() throws Exception {
+        Account owner = creator("saved-studio");
+        Account viewer = account("saved-reader");
+        Account stranger = account("saved-stranger");
+        publishCreator(owner);
+        var paid = publish(owner, create(owner, "Member journal", "MEMBERS_ONLY", TEASER));
+        var draft = create(owner, "Private draft", "PUBLIC", "");
+        String paidId = paid.path("id").asString();
+        String bookmark = ENGAGEMENT + "/" + paidId + "/bookmark";
+        write(put(ENGAGEMENT + "/" + draft.path("id").asString() + "/bookmark"), viewer, null)
+                .andExpect(status().isNotFound());
+        assertThat(race(() -> write(put(bookmark), viewer, null), () -> write(put(bookmark), viewer, null)))
+                .containsExactly(204, 204);
+        authenticated(get(BOOKMARKS), stranger).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        authenticated(get(BOOKMARKS).param("size", "1"), viewer).andExpect(status().isOk())
+                .andExpect(header().string(CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].post.fullAccess").value(false))
+                .andExpect(jsonPath("$.items[0].post.teaser").value(TEASER))
+                .andExpect(jsonPath("$.items[0].post.content").doesNotExist());
+        authenticated(get(ENGAGEMENT + "/engagement").param("postId", paidId), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].bookmarked").value(true)).andExpect(jsonPath("$[0].commentCount").doesNotExist())
+                .andExpect(jsonPath("$[0].likeCount").doesNotExist());
+        authenticated(get(commentsPath(paid)), viewer).andExpect(status().isNotFound());
+        write(put(ENGAGEMENT + "/" + paidId + "/like"), viewer, null).andExpect(status().isNotFound());
+        transition(owner, paid, "unpublish").andExpect(status().isOk());
+        authenticated(get(BOOKMARKS), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].postId").value(paidId)).andExpect(jsonPath("$.items[0].post").doesNotExist());
+        write(delete(bookmark), viewer, null).andExpect(status().isNoContent());
+        authenticated(get(BOOKMARKS), viewer).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void engagementRechecksAudienceCreatorSubscriberAndSessionAfterInteraction() throws Exception {
+        Account owner = creator("access-studio");
+        Account viewer = account("access-reader");
+        publishCreator(owner);
+        var article = publish(owner, create(owner, "Audience changes", "PUBLIC", TEASER));
+        String postId = article.path("id").asString();
+        String discussion = commentsPath(article);
+        String like = ENGAGEMENT + "/" + postId + "/like";
+        String bookmark = ENGAGEMENT + "/" + postId + "/bookmark";
+        UUID comment = UUID.randomUUID();
+        write(post(discussion), viewer, Map.of("id", comment, "body", "A historical comment"))
+                .andExpect(status().isCreated());
+        write(put(like), viewer, null).andExpect(status().isNoContent());
+        write(put(bookmark), viewer, null).andExpect(status().isNoContent());
+
+        var followerOnly = read(write(patch(ownerPath(article)), owner,
+                Map.of("version", version(article), "audience", "FOLLOWERS_ONLY")).andExpect(status().isOk()));
+        authenticated(get(discussion), viewer).andExpect(status().isNotFound());
+        write(put(like), viewer, null).andExpect(status().isNotFound());
+        authenticated(get(BOOKMARKS), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].post.fullAccess").value(false));
+
+        write(patch(ownerPath(followerOnly)), owner,
+                Map.of("version", version(followerOnly), "audience", "PUBLIC")).andExpect(status().isOk());
+        authenticated(get(discussion), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(comment.toString()));
+        jdbc.sql("update users set status = 'SUSPENDED', suspended_until = now() + interval '1 day' where id = ?")
+                .param(owner.id()).update();
+        authenticated(get(discussion), viewer).andExpect(status().isNotFound());
+        authenticated(get(BOOKMARKS), viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].post").doesNotExist());
+        jdbc.sql("update users set status = 'ACTIVE', suspended_until = null where id = ?").param(owner.id()).update();
+
+        jdbc.sql("update users set status = 'SUSPENDED', suspended_until = now() + interval '1 day' where id = ?")
+                .param(viewer.id()).update();
+        authenticated(get(discussion), viewer).andExpect(status().isUnauthorized());
+        write(put(like), viewer, null).andExpect(status().isUnauthorized());
+        jdbc.sql("update users set status = 'ACTIVE', suspended_until = null where id = ?").param(viewer.id()).update();
+        jdbc.sql("update auth_sessions set revoked_at = now() where user_id = ?").param(viewer.id()).update();
+        authenticated(get(discussion), viewer).andExpect(status().isUnauthorized());
+        authenticated(get(BOOKMARKS), viewer).andExpect(status().isUnauthorized());
+        assertThat(jdbc.sql("select count(*) from post_likes where post_id = ? and user_id = ?")
+                .params(UUID.fromString(postId), viewer.id()).query(Long.class).single()).isEqualTo(1);
+    }
+
+    private static String commentsPath(JsonNode post) {
+        return ENGAGEMENT + "/" + post.path("id").asString() + "/comments";
     }
 
     private JsonNode taggedPost(Account owner, String title, String tag) throws Exception {

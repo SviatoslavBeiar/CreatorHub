@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,6 +198,12 @@ class PostStorage {
         return jdbc.sql(PUBLIC_COLUMNS + PUBLIC_SOURCE + " and c.id = :creator and p.slug = :slug")
                 .param("creator", creator).param("viewer", viewer, Types.OTHER).param("slug", slug)
                 .param("now", utc(now)).query((row, index) -> publicRow(row)).optional();
+    }
+
+    List<PublicRow> publicPosts(Collection<UUID> ids, UUID viewer, Instant now) {
+        return jdbc.sql(PUBLIC_COLUMNS + PUBLIC_SOURCE + " and p.id in (:ids)")
+                .param("ids", ids).param("viewer", viewer, Types.OTHER).param("now", utc(now))
+                .query((row, index) -> publicRow(row)).list();
     }
 
     List<PublicRow> timeline(UUID creator, UUID viewer, String tag, int page, int size, Instant now) {

@@ -68,6 +68,10 @@ Sign in as a verified creator and open [Studio Posts](http://127.0.0.1:3000/stud
 
 For a followers-only post, enter a teaser intended for public display. In a separate account, open the post before following, then follow and verify that the body appears and that the post is listed at [Following Feed](http://127.0.0.1:3000/feed). Unfollow to verify that access is removed. For a paid post, compare its locked teaser as a guest with the body and attachments as a qualifying Sandbox subscriber. Selected-tier posts require the exact purchased tier. [Post contract](docs/post-contract.md) · [Entitlement policy](docs/adr/0016-paid-content-entitlements.md)
 
+## Verify engagement manually
+
+From a published public post, sign in with a separate verified account to comment, reply, edit, like, and save it. Reopen the post as a guest to check visible discussion and sign-in prompts. As the creator, pin a root and hide and restore a test comment. Open [Saved Posts](http://127.0.0.1:3000/saved) to see your own bookmarks. Save a discoverable premium post as a nonmember and verify that only the teaser is available. If a saved post is later withdrawn, its generic unavailable entry can still be removed. [Engagement ADR](docs/adr/0017-community-engagement.md)
+
 ## Verify the Media Library
 
 Sign in as a verified creator and open [Media Library](http://127.0.0.1:3000/studio/media). Upload a supported image or a short audio or video file and confirm it appears with its byte size. Open a post draft, select the uploaded asset and save the attachment. Preview privately, then publish the post and open it as a visitor. For a followers-only post, use a separate account to verify that the attachment appears after following and is removed after unfollowing.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.12.0
+  version: 0.13.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -2645,8 +2645,320 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '413': {description: The event exceeds the request byte limit.}
         '503': { $ref: '#/components/responses/StripeUnavailable' }
+  /api/v1/posts/engagement:
+    get:
+      summary: Read engagement summaries for up to 50 discoverable posts
+      security: [{}, {bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/BatchPostIds' }
+      responses:
+        '200':
+          description: Current viewer-specific data.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EngagementSummaries' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/posts/{postId}/comments:
+    get:
+      summary: Read visible root comments and the pinned root
+      security: [{}, {bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/EngagementSize' }
+        - { $ref: '#/components/parameters/DiscussionSort' }
+      responses:
+        '200':
+          description: Current viewer-specific data.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiscussionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      summary: Create a comment or one-level reply
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewEngagementComment' }
+      responses:
+        '201':
+          description: Comment created or the original creation replayed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EngagementComment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/EngagementTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/posts/{postId}/comments/{commentId}/replies:
+    get:
+      summary: Read one page of replies to a root
+      security: [{}, {bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/EngagementSize' }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [NEWEST, OLDEST, MOST_LIKED], default: OLDEST }
+      responses:
+        '200':
+          description: Current viewer-specific data.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiscussionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/comments/{commentId}:
+    patch:
+      summary: Edit an owned comment with the current version
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditEngagementComment' }
+      responses:
+        '200':
+          description: Current viewer-specific data.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EngagementComment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/EngagementTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Delete an owned comment
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/creators/me/posts/{postId}/comments/{commentId}/hide:
+    post:
+      summary: Hide a comment on an owned post
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/creators/me/posts/{postId}/comments/{commentId}/restore:
+    post:
+      summary: Restore a creator-hidden comment
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/creators/me/posts/{postId}/pinned-comment:
+    put:
+      summary: Set the sole pinned root comment
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PinEngagementComment' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/EngagementTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Clear the current pinned comment
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/posts/{postId}/like:
+    put:
+      summary: Like a post with current full access
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Remove your like from a post
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/comments/{commentId}/like:
+    put:
+      summary: Like a visible comment with current full access
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Remove your like from a comment
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementCommentId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/posts/{postId}/bookmark:
+    put:
+      summary: Save a discoverable post privately
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Remove your private bookmark
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/EngagementPostId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/bookmarks:
+    get:
+      summary: Read your currently evaluated saved posts
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/EngagementSize' }
+      responses:
+        '200':
+          description: Current viewer-specific data.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookmarkPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   parameters:
+    EngagementPostId:
+      name: postId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    EngagementCommentId:
+      name: commentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BatchPostIds:
+      name: postId
+      in: query
+      required: true
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 50
+        items: { type: string, format: uuid }
+    EngagementSize:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    DiscussionSort:
+      name: sort
+      in: query
+      schema: { type: string, enum: [NEWEST, OLDEST, MOST_LIKED], default: NEWEST }
     MembershipId:
       name: membershipId
       in: path
@@ -2859,6 +3171,11 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/ProblemDetails'}
+    EngagementTooLarge:
+      description: Engagement JSON exceeds 32 KiB.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
     ProfileTooLarge:
       description: The profile or media request exceeds its configured size limit.
       content:
@@ -2913,6 +3230,109 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    NewEngagementComment:
+      type: object
+      description: Plain-text request. The JSON body has a 32 KiB limit.
+      additionalProperties: false
+      required: [id, body]
+      properties:
+        id: { type: string, format: uuid, description: Client-generated operation identifier. }
+        parentId: { type: [string, 'null'], format: uuid }
+        body: { type: string, minLength: 1, maxLength: 2000, description: Plain text. }
+    EditEngagementComment:
+      type: object
+      description: Plain-text request. The JSON body has a 32 KiB limit.
+      additionalProperties: false
+      required: [body, version]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 2000 }
+        version: { type: integer, format: int64, minimum: 0 }
+    PinEngagementComment:
+      type: object
+      additionalProperties: false
+      required: [commentId]
+      properties:
+        commentId: { type: string, format: uuid }
+    EngagementSummaries:
+      type: array
+      items:
+        type: object
+        required: [postId, liked, bookmarked]
+        properties:
+          postId: { type: string, format: uuid }
+          liked: { type: boolean }
+          bookmarked: { type: boolean }
+          likeCount: { type: [integer, 'null'], minimum: 0, description: Withheld for locked posts. }
+          commentCount: { type: [integer, 'null'], minimum: 0, description: Withheld for locked posts. }
+    EngagementComment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: [string, 'null'], format: uuid }
+        body: { type: [string, 'null'], description: Withheld for hidden or deleted comments. }
+        status: { type: string, enum: [VISIBLE, HIDDEN, DELETED] }
+        author:
+          type: object
+          properties:
+            displayName: { type: string }
+            avatarUrl: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: [string, 'null'], format: date-time }
+        version: { type: integer, format: int64, minimum: 0 }
+        likeCount: { type: integer, minimum: 0 }
+        liked: { type: boolean }
+        replyCount: { type: integer, minimum: 0 }
+        canEdit: { type: boolean }
+        canDelete: { type: boolean }
+        canReply: { type: boolean }
+        canHide: { type: boolean }
+        canRestore: { type: boolean }
+        canPin: { type: boolean }
+        pinned: { type: boolean }
+    DiscussionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/EngagementComment' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 50 }
+        total: { type: integer, minimum: 0 }
+        pinned:
+          anyOf:
+            - { $ref: '#/components/schemas/EngagementComment' }
+            - { type: 'null' }
+    BookmarkPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              postId: { type: string, format: uuid }
+              savedAt: { type: string, format: date-time }
+              post:
+                type: [object, 'null']
+                description: A current discoverable teaser, or null when the post is unavailable.
+                properties:
+                  id: { type: string, format: uuid }
+                  slug: { type: string }
+                  title: { type: string }
+                  teaser: { type: [string, 'null'] }
+                  audience: { type: string, enum: [PUBLIC, FOLLOWERS_ONLY, MEMBERS_ONLY, SELECTED_TIERS] }
+                  publishedAt: { type: string, format: date-time }
+                  fullAccess: { type: boolean }
+                  owner: { type: boolean }
+                  creator:
+                    type: object
+                    properties:
+                      slug: { type: string }
+                      displayName: { type: string }
+                      avatarUrl: { type: [string, 'null'] }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 50 }
+        total: { type: integer, minimum: 0 }
     BillingPagination:
       type: object
       required: [items, total, page, size]

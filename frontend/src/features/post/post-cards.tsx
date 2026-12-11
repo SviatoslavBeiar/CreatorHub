@@ -1,6 +1,8 @@
 import { Link } from 'react-router';
 
 import { ProfileImageView } from '@/components/profile-image-view';
+import { PostEngagementBar } from '@/features/engagement/post-engagement';
+import { useEngagement } from '@/features/engagement/engagement-queries';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 
 import type { CreatorIdentity, PublicPost } from './post-api';
@@ -66,28 +68,42 @@ export function PostCards({
   posts: PublicPost[];
   showCreators?: boolean;
 }) {
+  const engagement = useEngagement(posts.map((post) => post.id));
+  const status = new Map(
+    engagement.isSuccess
+      ? engagement.data.map((entry) => [entry.postId, entry])
+      : [],
+  );
   return (
     <div className="post-cards">
-      {posts.map((post) => (
-        <article className="surface post-card" key={post.id}>
-          {showCreators && <PostAuthor creator={post.creator} />}
-          <div className="post-meta">
-            <PostDate value={post.publishedAt} />
-            <span className="badge">{audienceLabels[post.audience]}</span>
-            {post.access === 'LOCKED' && <span className="badge">Locked</span>}
-          </div>
-          <h3>
-            <Link
-              className="text-link"
-              to={`/c/${encodeURIComponent(post.creator.slug)}/posts/${encodeURIComponent(post.slug)}`}
-            >
-              {post.title}
-            </Link>
-          </h3>
-          {post.teaser && <p className="post-teaser">{post.teaser}</p>}
-          <PostTags tags={post.tags} creatorSlug={post.creator.slug} />
-        </article>
-      ))}
+      {posts.map((post) => {
+        const path = `/c/${encodeURIComponent(post.creator.slug)}/posts/${encodeURIComponent(post.slug)}`;
+        return (
+          <article className="surface post-card" key={post.id}>
+            {showCreators && <PostAuthor creator={post.creator} />}
+            <div className="post-meta">
+              <PostDate value={post.publishedAt} />
+              <span className="badge">{audienceLabels[post.audience]}</span>
+              {post.access === 'LOCKED' && (
+                <span className="badge">Locked</span>
+              )}
+            </div>
+            <h3>
+              <Link className="text-link" to={path}>
+                {post.title}
+              </Link>
+            </h3>
+            {post.teaser && <p className="post-teaser">{post.teaser}</p>}
+            <PostTags tags={post.tags} creatorSlug={post.creator.slug} />
+            <PostEngagementBar
+              postId={post.id}
+              postPath={path}
+              fullAccess={post.access === 'FULL_ACCESS'}
+              status={status.get(post.id)}
+            />
+          </article>
+        );
+      })}
     </div>
   );
 }
