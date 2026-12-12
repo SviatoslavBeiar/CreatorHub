@@ -79,10 +79,9 @@ export function TrendChart({
               onChange={(event) => setOffset(event.currentTarget.valueAsNumber)}
             />
           </label>
-          <p id={detail} className="muted">
-            <time dateTime={selectedDate}>{shortDate(selectedDate)}</time>
-            {' · '}
-            {format(selectedValue)}
+          <p id={detail} className="analytics-chart-reading">
+            <time dateTime={selectedDate}>{shortDate(selectedDate)}</time>{' '}
+            <strong>{format(selectedValue)}</strong>
           </p>
         </>
       )}

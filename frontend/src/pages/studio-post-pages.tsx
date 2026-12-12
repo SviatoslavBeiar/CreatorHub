@@ -90,6 +90,7 @@ export function StudioPostsPage() {
             {result.items.map((post) => (
               <article
                 className="surface post-workspace-row"
+                data-studio-status={post.status}
                 key={post.id}
                 aria-label={post.title}
               >

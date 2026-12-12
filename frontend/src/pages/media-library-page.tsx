@@ -142,13 +142,16 @@ export function MediaLibraryPage() {
     <>
       <header className="page-heading">
         <h1>Media Library</h1>
+        <p>Upload and organize the files you attach to posts.</p>
       </header>
-      <StorageUsage />
-      <section className="surface">
-        <h2>Upload a file</h2>
-        <MediaUploader />
-      </section>
-      <section aria-label="Your files">
+      <div className="studio-media-controls">
+        <section className="surface">
+          <h2>Upload a file</h2>
+          <MediaUploader />
+        </section>
+        <StorageUsage />
+      </div>
+      <section className="studio-library-results" aria-label="Your files">
         <h2>Your files</h2>
         <MediaLibraryResults
           show="grid"

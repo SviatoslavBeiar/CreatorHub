@@ -168,6 +168,8 @@ The original CI job generated JWT keys but omitted the credentials file that bot
 
 ## Design and roadmap
 
+The [frontend design guide](docs/frontend-design.md) covers the shared theme, workspace navigation, responsive behavior and browser checks. Phase 17 follows the completed analytics milestone. Full administration and moderation is deferred until the end of the roadmap.
+
 - [Architecture](docs/architecture.md) and [decisions](docs/adr/)
 - [Database](docs/database.md) and [security](docs/security.md)
 - [Requirements](docs/requirements.md), [roadmap](PLANS.md), and [future payments](docs/payments.md)

@@ -7,7 +7,22 @@
 .analytics-section,
 .analytics-currency-report {
   display: grid;
-  gap: 1.15rem;
+  gap: clamp(0.9rem, 2vw, 1.25rem);
+}
+
+.analytics-workspace.page-stack {
+  max-width: none;
+  gap: clamp(1.15rem, 2.5vw, 2rem);
+}
+
+.analytics-section :is(h2, h3, h4) {
+  scroll-margin-block-start: 5rem;
+}
+
+.analytics-section h2 {
+  font-size: clamp(1.2rem, 2vw, 1.5rem);
+  font-weight: 720;
+  letter-spacing: -0.02em;
 }
 
 .analytics-section-heading {
@@ -15,12 +30,53 @@
   gap: 0.3rem;
 }
 
+.analytics-report-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+
+.analytics-period {
+  font-size: 0.83rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-section-links {
+  display: flex;
+  gap: 0.35rem 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.analytics-section-links a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 0.87rem;
+  font-weight: 650;
+  text-underline-offset: 0.25em;
+}
+
+.analytics-section-links a:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
 .analytics-filter-grid,
 .analytics-chart-grid,
 .analytics-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 1rem;
+}
+
+.analytics-filter-grid {
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
 }
 
 .analytics-field {
@@ -35,7 +91,7 @@
 .analytics-field input {
   min-width: 0;
   width: 100%;
-  min-height: 2.65rem;
+  min-height: 2.75rem;
   background: var(--card);
   color: var(--foreground);
   border: 1px solid var(--border);
@@ -55,6 +111,17 @@
   flex: 1 1 100%;
 }
 
+.analytics-export {
+  justify-content: flex-end;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+.analytics-actions .button,
+.analytics-export .button {
+  flex: 0 0 auto;
+}
+
 .analytics-metrics {
   gap: 0.65rem;
 }
@@ -62,12 +129,12 @@
 .analytics-metrics > div {
   min-width: 0;
   padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.55rem;
-  background: color-mix(in srgb, var(--muted), var(--card) 50%);
+  border-radius: calc(var(--radius) * 0.65);
+  background: var(--background);
 }
 
-.analytics-metrics dt {
+.analytics-metrics dt,
+.analytics-payment-counts dt {
   color: var(--muted-foreground);
   font-size: 0.83rem;
 }
@@ -80,10 +147,67 @@
   overflow-wrap: anywhere;
 }
 
+.analytics-metrics-primary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.analytics-metrics-primary > div {
+  display: grid;
+  align-content: space-between;
+  gap: 0.4rem;
+  min-height: 5.2rem;
+  padding: clamp(0.8rem, 2vw, 1.1rem);
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+
+.analytics-metrics-primary > div:first-child {
+  border-color: transparent;
+  background: var(--accent-surface);
+  color: var(--accent-foreground);
+}
+
+.analytics-metrics-primary > div:first-child dt {
+  color: inherit;
+}
+
+.analytics-metrics-primary dd {
+  font-size: clamp(1.15rem, 2.5vw, 1.7rem);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.analytics-payment-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
+.analytics-payment-counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.analytics-payment-counts dd {
+  font-size: 0.88rem;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
 .analytics-currency-report h3,
 .analytics-currency-report h4,
 .analytics-chart figcaption {
   font-weight: 680;
+}
+
+.analytics-currency-report h3 {
+  font-size: 1.1rem;
+}
+
+.analytics-snapshot-title {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
 }
 
 .analytics-chart-grid {
@@ -97,8 +221,8 @@
   gap: 0.75rem;
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 0.55rem;
-  padding: 0.85rem;
+  border-radius: calc(var(--radius) * 0.8);
+  padding: clamp(0.8rem, 2vw, 1.15rem);
 }
 
 .analytics-plot {
@@ -127,7 +251,7 @@
 
 .analytics-plot-field {
   position: relative;
-  min-height: 8rem;
+  min-height: clamp(7rem, 15vw, 10.5rem);
   margin-block: 0.35rem;
   border-block: 1px solid var(--border);
   background: linear-gradient(var(--border), var(--border)) center / 100% 1px
@@ -137,14 +261,17 @@
 .analytics-area {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--primary) 75%, var(--card));
+  background: linear-gradient(
+    var(--primary),
+    color-mix(in srgb, var(--primary) 32%, var(--card))
+  );
 }
 
 .analytics-chart-marker {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 0.65rem;
-  height: 0.65rem;
+  width: 0.7rem;
+  height: 0.7rem;
   border: 2px solid var(--card);
   border-radius: 50%;
   background: var(--primary);
@@ -159,7 +286,25 @@
 
 .analytics-chart-control input {
   width: 100%;
+  min-height: 1.75rem;
   accent-color: var(--primary);
+}
+
+.analytics-chart-reading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  flex-wrap: wrap;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.86rem;
+}
+
+.analytics-chart-reading strong {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 .analytics-bars {
@@ -193,6 +338,8 @@
 .analytics-table-wrap {
   max-width: 100%;
   overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 0.75);
 }
 
 .analytics-table {
@@ -207,6 +354,23 @@
   padding: 0.65rem;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+}
+
+.analytics-table thead th {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-weight: 680;
+  white-space: nowrap;
+}
+
+.analytics-table :is(td, th):not(:first-child) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.analytics-table tbody tr:last-child > * {
+  border-bottom: 0;
 }
 
 .analytics-table tbody th {
@@ -241,4 +405,18 @@
 .analytics-activity time {
   color: var(--muted-foreground);
   font-size: 0.8rem;
+}
+
+@media (max-width: 40rem) {
+  .analytics-section-links {
+    column-gap: 0.75rem;
+  }
+
+  .analytics-export {
+    justify-content: flex-start;
+  }
+
+  .analytics-plot {
+    font-size: 0.7rem;
+  }
 }

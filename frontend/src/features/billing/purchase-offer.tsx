@@ -52,8 +52,8 @@ export function PurchaseOffer({
     const checkout = pendingMembershipCheckout(membership);
     const needsPayment = membershipNeedsPayment(membership);
     return (
-      <div>
-        <p className="muted">
+      <div className="purchase-state">
+        <p className="badge">
           {checkout
             ? 'Checkout pending'
             : needsPayment
@@ -61,7 +61,10 @@ export function PurchaseOffer({
               : membershipLabel(membership)}
         </p>
         <p className="muted">Membership tier: {membership.tierName}</p>
-        <Link to={checkout ?? `/settings/memberships/${membership.id}`}>
+        <Link
+          className="button button-outline"
+          to={checkout ?? `/settings/memberships/${membership.id}`}
+        >
           {checkout
             ? 'View checkout'
             : needsPayment
@@ -72,7 +75,7 @@ export function PurchaseOffer({
     );
   }
   if (!price.checkoutAvailable || !isCheckoutId(price.tierPriceId)) {
-    return <p className="muted">Checkout unavailable.</p>;
+    return <p className="purchase-unavailable">Checkout unavailable.</p>;
   }
   if (state.status === 'guest') {
     return (
@@ -86,7 +89,11 @@ export function PurchaseOffer({
     );
   }
   if (state.status === 'authenticated' && membershipUnavailable) {
-    return <Link to="/settings/memberships">Check your memberships</Link>;
+    return (
+      <Link className="button button-outline" to="/settings/memberships">
+        Check your memberships
+      </Link>
+    );
   }
   if (state.status !== 'authenticated' || membershipLoading) {
     return (

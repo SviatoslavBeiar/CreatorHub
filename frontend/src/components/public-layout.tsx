@@ -26,15 +26,17 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         <div className="container site-header-inner">
           <Wordmark />
           <nav className="site-nav" aria-label="Main navigation">
+            <Link className="nav-anchor discovery-nav" to="/discover/creators">
+              Discover creators
+            </Link>
             <Link className="nav-anchor discovery-nav" to="/discover">
               People
-            </Link>
-            <Link className="nav-anchor discovery-nav" to="/discover/creators">
-              Creators
             </Link>
             <a className="nav-anchor" href="/#memberships">
               Memberships
             </a>
+          </nav>
+          <div className="site-actions">
             <ThemeToggle />
             {state.status === 'authenticated' ? (
               <Link className="button button-primary" to="/dashboard">
@@ -45,16 +47,21 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 Sign in
               </Link>
             )}
-          </nav>
+          </div>
         </div>
       </header>
       <main id="main-content">{children}</main>
       <footer className="site-footer">
         <div className="container site-footer-inner">
           <Wordmark />
-          <Link className="text-link" to="/status">
-            Service status
-          </Link>
+          <nav aria-label="Footer navigation">
+            <Link className="nav-anchor" to="/discover/creators">
+              Discover creators
+            </Link>
+            <Link className="nav-anchor" to="/status">
+              Service status
+            </Link>
+          </nav>
         </div>
       </footer>
     </div>

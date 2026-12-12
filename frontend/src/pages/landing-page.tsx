@@ -10,32 +10,39 @@ export function LandingPage() {
     <PublicLayout>
       <section className="container hero">
         <div className="hero-copy">
-          <p className="hero-category">A home for creator memberships</p>
           <h1>
-            Make good work.
+            Independent work.
             <br />
-            Grow together.
+            <span>Shared with you.</span>
           </h1>
           <p>
-            CreatorHub is building a place for independent creators and the
-            people who want to keep their work going.
+            Follow independent creators, support their work with a membership,
+            and get closer to what they make.
           </p>
           <div className="button-row">
+            <Link className="button button-primary" to="/discover/creators">
+              Discover creators
+            </Link>
             <Link
-              className="button button-primary"
+              className="button button-outline"
               to={signedIn ? '/dashboard' : '/register'}
             >
               {signedIn ? 'Open dashboard' : 'Join CreatorHub'}
             </Link>
           </div>
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="hero-orbit hero-orbit-one" />
-          <div className="hero-orbit hero-orbit-two" />
-          <div className="hero-orbit hero-orbit-three" />
-          <div className="hero-mark">C</div>
-          <div className="hero-art-caption">CreatorHub</div>
-        </div>
+        <figure className="hero-art">
+          <img
+            src="/images/printmaker.webp"
+            srcSet="/images/printmaker-small.webp 620w, /images/printmaker.webp 1200w"
+            sizes="(max-width: 48rem) calc(100vw - 2rem), (max-width: 80rem) 46vw, 600px"
+            width={1200}
+            height={900}
+            fetchPriority="high"
+            alt="A printmaker lifting a hand-printed coral and black design"
+          />
+          <figcaption>Illustration of the printmaking process</figcaption>
+        </figure>
       </section>
       <section
         className="membership-section"
@@ -44,28 +51,42 @@ export function LandingPage() {
       >
         <div className="container">
           <div className="membership-heading">
-            <h2 id="membership-title">
-              Creative work, supported by its audience.
-            </h2>
+            <h2 id="membership-title">Make it. Follow it. Support it.</h2>
             <p>
-              Explore creator profiles and try memberships and members-only
-              content with Stripe Sandbox. No real money is charged.
+              CreatorHub’s checkout runs in Stripe Sandbox. You can try
+              memberships without a real charge.
             </p>
           </div>
           <div className="membership-grid">
             <article>
               <h3>For creators</h3>
               <p>
-                Publish posts and offer recurring memberships. Choose whether
-                each post is public, for followers, or for paid members.
+                Publish your work, set up recurring memberships, and choose what
+                to share with followers and paying members.
               </p>
+              <Link
+                className="text-link"
+                to={
+                  signedIn && state.user.roles.includes('CREATOR')
+                    ? '/studio'
+                    : '/become-a-creator'
+                }
+              >
+                {signedIn && state.user.roles.includes('CREATOR')
+                  ? 'Open Creator Studio'
+                  : 'Become a creator'}
+              </Link>
             </article>
             <article>
               <h3>For supporters</h3>
               <p>
-                Try a Sandbox membership to read and play the work a creator
-                shares with eligible members.
+                Follow the work you love for free, or join a creator’s
+                membership to access the posts and media they share with
+                members.
               </p>
+              <Link className="text-link" to="/discover/creators">
+                Explore creator pages
+              </Link>
             </article>
           </div>
         </div>

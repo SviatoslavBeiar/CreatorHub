@@ -192,10 +192,32 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Verified both live Sandbox owner dashboards for the same 30-day UTC period. Gross collections, recorded fees, after-fee collections, recurring figures and active members matched the independently verified records in each currency. Currency formatting, revenue charts, seven-day filters, membership tiers and engagement rendered for both. Changing the date range changed period collections and left current recurring figures unchanged.
 - Downloaded and parsed all six CSVs. Both owners' revenue, tier and engagement exports matched their corresponding overview metrics. Signing out cleared the previous dashboard. The new session displayed and exported only the new owner's data and currency. No Stripe transactions were created during the owner checks. The frontend served the verified dashboard and Docker reported backend, PostgreSQL, storage and Mailpit healthy.
 
+## Phase 17. Product design and usability (passed)
+
+- Baseline is merged Phase 15 at `3b19c21`. Main CI run `48999815357` passed backend, frontend and Compose. Local branch `feature/phase-17-ui-ux` starts at that commit. Full administration and moderation (Phase 16) moves to the end of the roadmap. Existing staff capabilities remain in scope for visual regression checks.
+- Browser audit covered the landing page, creator discovery, a public storefront and an authenticated owner analytics session. The old hero gave its largest surface to the wordmark and sent visitors toward account creation before offering a discovery path. The workspace showed every account setting alongside daily destinations. Studio presented eight equally weighted links before the report. Sampled guest landing, sign-in and empty discovery had no page overflow at 390px and 1440px. Safe before screenshots are in the ignored `.local/phase17-visuals/before` directory.
+- Shared foundation uses a warm near-white and charcoal palette, readable coral actions, a native mobile navigation dialog, and a desktop sidebar grouped by daily work, creator tools, settings and staff access. Guest pages use an original illustrative image. The public and member work covers discovery, storefronts, memberships, feed, paywall, saved posts, billing and Checkout return. Studio, creator management, reporting, notifications, settings and current staff workspaces use the shared visual system. No backend contract, financial rules or data migrations changed. [Frontend design](docs/frontend-design.md)
+- TypeScript, ESLint, formatting, the production build and all 157 Vitest checks passed. The analytics navigation test now waits for the lazy import without relaxing its assertions. No backend source changes required a repeat of the backend unit suite. The isolated browser harness compiled and started the Java backend.
+- Verified all 17 distinct isolated Chrome journeys across the full run and targeted reruns, with zero outstanding failures or skips. The first run passed 15. The membership fixture now obtains its creator session after onboarding, and the monetization assertions follow the harness Checkout setting while checking payout readiness separately. Public and member tests covered 360, 390, 768, 1024 and 1440 CSS pixels without document overflow, both themes, theme persistence, key text contrast, skip focus and the mobile dialog's keyboard focus and Escape behavior. Safe before and after evidence covers the anonymous landing, sign-in and empty discovery views.
+- Deployed only the rebuilt runtime frontend. Confirmed the production bundle, local artwork, backend and same-origin health responses. All nine sampled database record groups matched before and after deployment. Production Chrome verified both USD and PLN monthly and annual offers, both retained subscriptions, protected media and discussions, the guest paywall, notifications and non-owner analytics denial. No new Stripe transactions were created.
+- The signed-in owner verified the live PLN analytics dashboard and received download events for revenue, tier and engagement CSVs. The isolated analytics journey verified parsed CSV data and account switching.
+- The deployed administrator session opened Administration, User management, account details, populated Audit logs and the authorized moderation workspace. A non-staff creator was denied. Verified the shared typography, light and dark themes, and document widths of 360, 390, 768 and 1440 CSS pixels without document overflow. The small account table scrolled within its keyboard-focusable region. The mobile drawer showed visible focus, closed on Escape and restored focus to Navigation. No unexpected console errors, rendering alerts or staff writes were observed. Cropped evidence without account data is in the ignored `.local/phase17-visuals/after` directory. The frontend and backend health URLs returned HTTP 200 after verification.
+
 ## Later. Refunds, disputes and payouts
 
 Implement refund, dispute, transfer reversal and payout reconciliation. Confirm financial responsibilities before real payments. [Payments design](docs/payments.md)
 
 ## Later. Operations and engagement
 
-Introduce creator analytics, reports, and administrative workflows. Add operational alerts, data retention, and backup and restore checks before launch.
+Add operational alerts, data retention, and backup and restore checks before launch.
+
+## Remaining release order
+
+1. Phase 17 product design and usability passed.
+2. Phases 18–19 cover the security audit and final testing.
+3. Phase 20 addresses performance issues established by measurement.
+4. Deferred Phase 16 extends the existing staff workspaces and moderation capabilities.
+5. Phase 21 documents reproducible local deployment.
+6. Release v1.0.0.
+
+The release requires a zero-cost local deployment path. Public cloud hosting is optional.

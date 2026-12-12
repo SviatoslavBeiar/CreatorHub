@@ -192,15 +192,15 @@ function ReadinessPanel({ summary }: { summary: Monetization }) {
     <section className="surface" aria-label="Stripe readiness">
       <h2>Stripe readiness</h2>
       <dl className="data-grid">
-        <div>
+        <div className="studio-status-detail">
           <dt>Payment processing</dt>
           <dd>{readiness(summary.paymentReady, known)}</dd>
         </div>
-        <div>
+        <div className="studio-status-detail">
           <dt>Payouts</dt>
           <dd>{readiness(summary.payoutReady, known)}</dd>
         </div>
-        <div>
+        <div className="studio-status-detail">
           <dt>Onboarding details</dt>
           <dd>
             {known
@@ -210,7 +210,7 @@ function ReadinessPanel({ summary }: { summary: Monetization }) {
               : 'Unknown'}
           </dd>
         </div>
-        <div>
+        <div className="studio-status-detail">
           <dt>Last synchronized</dt>
           <dd>
             {lastSyncedAt ? (

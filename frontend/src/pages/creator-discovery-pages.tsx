@@ -18,6 +18,7 @@ import {
 import { CreatorCard, CreatorPagination } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
+import '@/styles/public-experience.css';
 
 function pageNumber(value: string | null) {
   if (!value || !/^\d+$/.test(value)) return 0;
@@ -45,9 +46,9 @@ function DiscoveryFilters({ categories }: { categories: Category[] }) {
   const enteredInvalid =
     filters.q && (filters.q.length < 2 || filters.q.length > 100);
   return (
-    <section className="surface" aria-label="Filter creators">
+    <section className="creator-filter-panel" aria-label="Filter creators">
       <form
-        className="staff-filters"
+        className="creator-filter-form"
         key={JSON.stringify([filters.q, filters.category, filters.sort])}
         onSubmit={(event) => {
           event.preventDefault();
@@ -77,6 +78,10 @@ function DiscoveryFilters({ categories }: { categories: Category[] }) {
             maxLength={100}
             defaultValue={filters.q}
             placeholder="Creator name or slug"
+            aria-invalid={Boolean(error || enteredInvalid)}
+            aria-describedby={
+              error || enteredInvalid ? 'creator-search-error' : undefined
+            }
           />
         </label>
         <label className="staff-field">
@@ -103,9 +108,11 @@ function DiscoveryFilters({ categories }: { categories: Category[] }) {
         </Button>
       </form>
       {(error || enteredInvalid) && (
-        <FeedbackMessage error>
-          {error || 'Enter 2 to 100 characters to search.'}
-        </FeedbackMessage>
+        <div id="creator-search-error">
+          <FeedbackMessage error>
+            {error || 'Enter 2 to 100 characters to search.'}
+          </FeedbackMessage>
+        </div>
       )}
     </section>
   );
@@ -120,13 +127,13 @@ export function CreatorDiscoveryPage() {
     !filters.q || (filters.q.length >= 2 && filters.q.length <= 100);
   return (
     <PublicLayout>
-      <div className="container profile-public-area">
-        <div className="page-stack profile-page">
-          <header className="page-heading">
+      <div className="container creator-discovery">
+        <div className="page-stack">
+          <header className="page-heading creator-discovery-heading">
             <h1>Discover creators</h1>
             <p>
-              Find published creator pages and follow creators you want to
-              revisit.
+              Explore independent work. Follow the people whose posts you want
+              to see in your feed.
             </p>
           </header>
           <ProfileQueryData
@@ -148,7 +155,16 @@ export function CreatorDiscoveryPage() {
                   aria-label="Creator results"
                 >
                   {result.items.length === 0 ? (
-                    <p className="surface">No creators match these filters.</p>
+                    <div className="creator-results-empty">
+                      <h2>No creators match these filters.</h2>
+                      <p>Try a different name or category.</p>
+                      <Link
+                        className="button button-outline"
+                        to="/discover/creators"
+                      >
+                        Clear filters
+                      </Link>
+                    </div>
                   ) : (
                     <div className="profile-result-grid">
                       {result.items.map((creator) => (
@@ -182,11 +198,11 @@ export function FollowingPage() {
   const page = pageNumber(parameters.get('page'));
   const following = useFollowing(page);
   return (
-    <div className="page-stack profile-page">
+    <div className="page-stack profile-page creator-following">
       <header className="page-heading">
         <h1>Following</h1>
         <p>Published pages from the creators you follow.</p>
-        <Link className="text-link justify-self-start" to="/feed">
+        <Link className="button button-outline justify-self-start" to="/feed">
           Open following feed
         </Link>
       </header>
@@ -198,12 +214,12 @@ export function FollowingPage() {
         {(result) => (
           <>
             {result.items.length === 0 ? (
-              <section className="surface">
-                <p>
+              <section className="creator-results-empty">
+                <h2>
                   {result.page === 0
                     ? 'You are not following any available creators yet.'
                     : 'No creators remain on this page.'}
-                </p>
+                </h2>
                 <Link
                   className="button button-outline justify-self-start"
                   to="/discover/creators"

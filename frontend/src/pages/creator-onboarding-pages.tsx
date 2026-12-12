@@ -36,7 +36,7 @@ export function BecomeCreatorPage() {
   const eligible = useCreatorEligibility();
   return (
     <PublicLayout>
-      <div className="container profile-public-area">
+      <div className="container profile-public-area studio-onboarding">
         <div className="page-stack profile-page">
           <section className="surface creator-intro">
             <header className="page-heading">
@@ -241,7 +241,7 @@ function OnboardingWizard({
           </li>
         ))}
       </ol>
-      <section className="surface">
+      <section className="surface creator-onboarding-form">
         <form
           className="profile-form"
           noValidate
@@ -349,7 +349,7 @@ function EligibleOnboarding({ rulesVersion }: { rulesVersion: string }) {
 export function CreatorOnboardingPage() {
   const eligible = useCreatorEligibility();
   return (
-    <div className="page-stack profile-page">
+    <div className="page-stack profile-page studio-onboarding">
       <header className="page-heading">
         <h1>Set up your creator page</h1>
         <p>Choose your creator identity and save your first draft.</p>
