@@ -50,6 +50,13 @@ class CheckoutStorage {
                 """).param("user", user).param("creator", creator).query(CheckoutStorage::attempt).optional();
     }
 
+    boolean hasActivePurchaseInOtherCurrency(UUID user, String currency) {
+        return scoped("select exists(select 1 from checkout_sessions where " + SCOPE + """
+                and subscriber_user_id = :user and currency <> :currency and status not in ('EXPIRED','FAILED')
+                and purchase_released_at is null)
+                """).param("user", user).param("currency", currency).query(Boolean.class).single();
+    }
+
     Optional<Attempt> owned(UUID user, UUID checkout, boolean lock) {
         return scoped("select * from checkout_sessions where " + SCOPE + "and id = :id and subscriber_user_id = :user"
                 + (lock ? " for update" : "")).param("id", checkout).param("user", user)

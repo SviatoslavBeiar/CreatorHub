@@ -2438,6 +2438,7 @@ paths:
     post:
       operationId: startMembershipCheckout
       summary: Reserve or resume checkout for a current published offer
+      description: Eligible Poland Sandbox offers can use PLN or USD. An active membership or pending purchase in another currency returns `billing_checkout_currency_conflict` without reserving another purchase.
       security: [{bearerAuth: [], csrfHeader: []}]
       requestBody:
         required: true

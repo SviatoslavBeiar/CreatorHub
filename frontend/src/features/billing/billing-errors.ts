@@ -13,6 +13,8 @@ export function checkoutError(error: unknown): string {
         return 'This offer has changed. Close this dialog and review the current price before continuing.';
       case 'billing_purchase_conflict':
         return 'You already have a pending purchase or membership with this creator. Return to your existing checkout or view your memberships.';
+      case 'billing_checkout_currency_conflict':
+        return 'You have an active membership or pending checkout in another currency. Review My memberships before switching currencies.';
       case 'billing_checkout_disabled':
         return 'Sandbox checkout is currently unavailable.';
       case 'billing_self_purchase':

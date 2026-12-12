@@ -21,6 +21,11 @@ final class CheckoutProblems {
                 "A purchase for this creator is already pending or confirmed. Review your memberships or resume the original checkout.");
     }
 
+    static ApiProblem currencyConflict() {
+        return new ApiProblem(HttpStatus.CONFLICT, "billing_checkout_currency_conflict",
+                "Stripe requires your active memberships and pending checkouts to use one currency. Review My memberships before switching currencies.");
+    }
+
     static ApiProblem selfPurchase() {
         return new ApiProblem(HttpStatus.CONFLICT, "billing_self_purchase", "You cannot purchase your own membership.");
     }

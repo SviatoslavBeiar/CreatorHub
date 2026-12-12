@@ -135,6 +135,11 @@ describe('authentication routes and forms', () => {
     expect(
       await screen.findByRole('heading', { name: 'Welcome, Alice Lane' }),
     ).toBeTruthy();
+    expect(
+      within(screen.getByRole('main'))
+        .getByRole('link', { name: 'My memberships' })
+        .getAttribute('href'),
+    ).toBe('/settings/memberships');
     expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
   });
 

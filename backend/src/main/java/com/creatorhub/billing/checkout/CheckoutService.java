@@ -70,8 +70,11 @@ class CheckoutService {
                 if (!latest.priceId().equals(existing.tierPriceId()) || !destination.equals(existing.destination())
                         || "PAYMENT_CONFIRMED".equals(existing.status())) throw CheckoutProblems.incompatible();
                 return existing;
-            }).orElseGet(() -> storage.reserve(user, latest, destination, settings.platformFeePercent(), clock.instant(),
-                    settings.successBase(identity), settings.cancelBase(identity)));
+            }).orElseGet(() -> {
+                if (storage.hasActivePurchaseInOtherCurrency(user, latest.currency())) throw CheckoutProblems.currencyConflict();
+                return storage.reserve(user, latest, destination, settings.platformFeePercent(), clock.instant(),
+                        settings.successBase(identity), settings.cancelBase(identity));
+            });
         });
         return hosted(jwt, attempt);
     }

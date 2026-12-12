@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpHeaders.ORIGIN;
@@ -141,12 +142,12 @@ class StripeCheckoutIntegrationTest {
 
     @Test
     void refreshesStalePublishedDestinationsWithoutOpeningCheckoutOrCallingStripeFromPublicReads() throws Exception {
-        Fixture published = fixture();
-        Fixture restricted = fixture();
+        Fixture published = fixture("USD", 1_000);
+        Fixture restricted = fixture("USD", 1_000);
         Fixture hidden = fixture();
         jdbc.sql("""
                 insert into tier_prices(id,tier_id,creator_id,billing_interval,amount_minor,currency,version_number)
-                select gen_random_uuid(),tier_id,creator_id,'YEARLY',5000,'PLN',1 from tier_prices where id = ?
+                select gen_random_uuid(),tier_id,creator_id,'YEARLY',4000,'USD',1 from tier_prices where id = ?
                 """).param(published.price()).update();
         jdbc.sql("update users set status = 'BANNED' where id = ?").param(hidden.creator().id()).update();
         jdbc.sql("""
@@ -166,6 +167,7 @@ class StripeCheckoutIntegrationTest {
 
         publicOffers(published).andExpect(status().isOk())
                 .andExpect(jsonPath("$.tiers[0].monthlyPrice.checkoutAvailable").value(true))
+                .andExpect(jsonPath("$.tiers[0].monthlyPrice.currency").value("USD"))
                 .andExpect(jsonPath("$.tiers[0].yearlyPrice.checkoutAvailable").value(true));
         publicOffers(restricted).andExpect(status().isOk())
                 .andExpect(jsonPath("$.tiers[0].monthlyPrice.checkoutAvailable").value(false));
@@ -173,6 +175,29 @@ class StripeCheckoutIntegrationTest {
         verify(connect, times(1)).retrieve(restricted.destination());
         verify(connect, never()).retrieve(hidden.destination());
         verify(checkout, never()).createSession(any());
+    }
+
+    @Test
+    void startsAnEligibleUsdOfferAndBlocksSimultaneousCurrenciesForOneBuyer() throws Exception {
+        Fixture pln = fixture();
+        Fixture usd = fixture("USD", 1_000);
+        start(pln);
+        write(pln.buyer(), CHECKOUT, Map.of("tierPriceId", usd.price()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("billing_checkout_currency_conflict"));
+        verify(checkout, times(1)).createSession(any());
+
+        doAnswer(call -> {
+            SessionRequest request = call.getArgument(0);
+            String id = sessionId(request.checkoutId());
+            return new Session(id, false, "subscription", "open", "unpaid", request.customer(), request.checkoutId().toString(),
+                    request.checkoutId().toString(), 1_000L, "usd", request.expiresAt(), "https://checkout.stripe.com/g/pay/" + id,
+                    request.price(), 1L);
+        }).when(checkout).createSession(any());
+        write(usd.buyer(), CHECKOUT, Map.of("tierPriceId", usd.price()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.amountMinor").value(1_000));
+        verify(checkout).price(any(), eq(usd.price()), anyString(), eq(1_000L), eq("USD"), eq("MONTHLY"), isNull());
     }
 
     private ResultActions publicOffers(Fixture fixture) throws Exception {
@@ -698,6 +723,10 @@ class StripeCheckoutIntegrationTest {
     }
 
     private Fixture fixture() {
+        return fixture("PLN", 500);
+    }
+
+    private Fixture fixture(String currency, long amount) {
         Identity buyer = identity("buyer", false);
         Identity stranger = identity("stranger", false);
         Identity creator = identity("owner", true);
@@ -710,13 +739,13 @@ class StripeCheckoutIntegrationTest {
                     onboarding_rules_version,onboarding_accepted_at,published_at)
                 values (?, ?, ?, 'Sandbox Creator', 'Sandbox', 'Sandbox creator test.', 'PUBLISHED', 'creator-guidelines-v1', now(), now())
                 """).params(profile, creator.id(), "checkout-" + compact(profile).substring(0, 12)).update();
-        jdbc.sql("insert into creator_membership_settings(creator_id,currency) values (?, 'PLN')").param(profile).update();
+        jdbc.sql("insert into creator_membership_settings(creator_id,currency) values (?, ?)").params(profile, currency).update();
         jdbc.sql("insert into membership_tiers(id,creator_id,name,description,sort_order) values (?, ?, 'Studio tier', 'A test tier', 0)")
                 .params(tier, profile).update();
         jdbc.sql("""
                 insert into tier_prices(id,tier_id,creator_id,billing_interval,amount_minor,currency,version_number)
-                values (?, ?, ?, 'MONTHLY', 500, 'PLN', 1)
-                """).params(price, tier, profile).update();
+                values (?, ?, ?, 'MONTHLY', ?, ?, 1)
+                """).params(price, tier, profile, amount, currency).update();
         jdbc.sql("update membership_tiers set status='PUBLISHED', first_published_at=now() where id=?").param(tier).update();
         jdbc.sql("""
                 insert into creator_stripe_accounts(id,creator_id,environment,platform_account_id,stripe_account_id,country,status,
