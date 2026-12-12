@@ -7,6 +7,8 @@ import java.util.UUID;
 import com.creatorhub.creator.CreatorResponses.Category;
 import com.creatorhub.creator.CreatorResponses.Page;
 import com.creatorhub.creator.CreatorResponses.PublicCreator;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -20,12 +22,14 @@ class CreatorAudience {
     private final CreatorDiscovery discovery;
     private final CreatorAccess access;
     private final Clock clock;
+    private final DomainOutbox outbox;
 
-    CreatorAudience(CreatorStorage storage, CreatorDiscovery discovery, CreatorAccess access, Clock clock) {
+    CreatorAudience(CreatorStorage storage, CreatorDiscovery discovery, CreatorAccess access, Clock clock, DomainOutbox outbox) {
         this.storage = storage;
         this.discovery = discovery;
         this.access = access;
         this.clock = clock;
+        this.outbox = outbox;
     }
 
     public List<Category> categories() {
@@ -56,7 +60,9 @@ class CreatorAudience {
     @Transactional
     public void follow(Jwt jwt, String slug) {
         UUID follower = access.lockActive(jwt).id();
-        discovery.follow(CreatorInputs.publicSlug(slug), follower, clock.instant());
+        var at = clock.instant();
+        discovery.follow(CreatorInputs.publicSlug(slug), follower, at).ifPresent(creator ->
+                outbox.append(Kind.FOLLOW_CREATED, creator, follower, null, null, creator + ":" + follower, at));
     }
 
     @PreAuthorize("isAuthenticated()")

@@ -13,6 +13,8 @@ import com.creatorhub.engagement.EngagementRateLimit.Action;
 import com.creatorhub.post.PostEngagement;
 import com.creatorhub.post.PostEngagementAccess;
 import com.creatorhub.shared.exception.ApiProblem;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -35,13 +37,16 @@ class Engagement {
     private final PostInteractions interactions;
     private final EngagementRateLimit limits;
     private final Clock clock;
+    private final DomainOutbox outbox;
 
-    Engagement(PostEngagement posts, Comments comments, PostInteractions interactions, EngagementRateLimit limits, Clock clock) {
+    Engagement(PostEngagement posts, Comments comments, PostInteractions interactions, EngagementRateLimit limits, Clock clock,
+               DomainOutbox outbox) {
         this.posts = posts;
         this.comments = comments;
         this.interactions = interactions;
         this.limits = limits;
         this.clock = clock;
+        this.outbox = outbox;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -75,7 +80,10 @@ class Engagement {
         var existing = comments.find(id);
         if (existing.isEmpty()) {
             if (parent != null && !commentOn(post, parent).openThread()) throw missing();
-            if (comments.insert(id, post, viewer, parent, body, clock.instant())) {
+            var at = clock.instant();
+            if (comments.insert(id, post, viewer, parent, body, at)) {
+                outbox.append(parent == null ? Kind.COMMENT_CREATED : Kind.COMMENT_REPLY_CREATED,
+                        id, viewer, post, null, id.toString(), at);
                 return comments.view(id, viewer, access.owner(), clock.instant());
             }
         }
@@ -128,17 +136,25 @@ class Engagement {
     public void postLike(Jwt jwt, UUID post, boolean liked) {
         UUID viewer = limitedViewer(jwt, Action.REACT);
         if (liked) lockPost(jwt, post, true);
-        interactions.postLike(viewer, post, liked);
+        if (interactions.postLike(viewer, post, liked) && liked) {
+            outbox.append(Kind.POST_LIKED, post, viewer, null, null, post + ":" + viewer, clock.instant());
+        }
     }
 
     @Transactional
     public void commentLike(Jwt jwt, UUID comment, boolean liked) {
         UUID viewer = limitedViewer(jwt, Action.REACT);
-        if (liked) {
-            lockPost(jwt, reference(comment).postId(), true);
-            if (!reference(comment).visible()) throw missing();
+        if (!liked) {
+            interactions.commentLike(viewer, comment, false);
+            return;
         }
-        interactions.commentLike(viewer, comment, liked);
+        lockPost(jwt, reference(comment).postId(), true);
+        Ref target = reference(comment);
+        if (!target.visible()) throw missing();
+        if (interactions.commentLike(viewer, comment, true)) {
+            outbox.append(Kind.COMMENT_LIKED, comment, viewer, target.postId(), null,
+                    comment + ":" + viewer, clock.instant());
+        }
     }
 
     @Transactional

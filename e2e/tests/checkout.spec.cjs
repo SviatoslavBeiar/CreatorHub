@@ -14,6 +14,14 @@ const ownerPosts = api + '/creators/me/posts';
 const premiumBody = 'This synthetic premium article is available after verified payment.';
 const discussionBody = 'A synthetic discussion comment for paying members.';
 const documentBytes = Buffer.from('Synthetic premium document.\n');
+const notificationInbox = api + '/users/me/notifications';
+const mailpit = process.env.CREATORHUB_E2E_MAILPIT ?? 'http://127.0.0.1:8325';
+
+async function notifications(request, headers, kind) {
+  const response = await request.get(notificationInbox, { headers });
+  expect(response.status()).toBe(200);
+  return (await response.json()).items.filter((item) => item.kind === kind);
+}
 
 function audioFixture() {
   const buffer = Buffer.alloc(8044, 128);
@@ -211,12 +219,38 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
       expect(checkout?.amountMinor).toBe(amountMinor);
       const session = new URL(subscriber.url()).pathname.split('/').at(-1);
       if (interval === 'Monthly') {
+        const optIn = await write(subscriber.request, api + '/users/me/notification-preferences', buyer, {
+          preferences: [{ kind: 'PAYMENT_SUCCEEDED', channel: 'EMAIL', enabled: true }],
+        }, 'PATCH');
+        expect(optIn.status()).toBe(200);
         await subscriber.goto('/checkout/success?checkoutId=' + checkout.id);
         await expect(subscriber.getByText('Payment confirmed', { exact: true })).toHaveCount(0);
         await confirmPayment(request, session, checkout.id, async () => {
           await expectLocked(await subscriber.request.get(membersPost.api, { headers: buyerHeaders }));
         });
         await expect(subscriber.getByText('Payment confirmed', { exact: true })).toBeVisible();
+        await expect.poll(async () => (await notifications(subscriber.request, buyerHeaders, 'PAYMENT_SUCCEEDED')).length,
+          { timeout: 25000 }).toBe(1);
+        await expect.poll(async () => {
+          const response = await request.get(`${mailpit}/api/v1/messages`);
+          expect(response.status()).toBe(200);
+          return (await response.json()).messages.filter((message) =>
+            message.To.some((recipient) => recipient.Address === account.email) &&
+            message.Subject === 'CreatorHub billing update').length;
+        }, { timeout: 25000 }).toBe(1);
+        const newPremium = await premiumPost(page, owner, slug, 'New selected-tier notification fixture', 'SELECTED_TIERS', [tier]);
+        let publication;
+        await expect.poll(async () => {
+          publication = (await notifications(subscriber.request, buyerHeaders, 'POST_PUBLISHED'))
+            .find((item) => item.targetPath?.split('#')[0] === newPremium.page);
+          return Boolean(publication);
+        }, { timeout: 25000 }).toBe(true);
+        const withdrawnNotice = await write(page.request, `${ownerPosts}/${newPremium.id}/unpublish?version=${newPremium.version}`, owner);
+        expect(withdrawnNotice.status()).toBe(200);
+        const unavailable = (await notifications(subscriber.request, buyerHeaders, 'POST_PUBLISHED'))
+          .find((item) => item.id === publication.id);
+        expect(unavailable?.targetPath ?? null).toBeNull();
+        expect(JSON.stringify(unavailable)).not.toContain('New selected-tier notification fixture');
         for (const post of [membersPost, selectedPost]) {
           const response = await subscriber.request.get(post.api, { headers: buyerHeaders });
           expect(response.status()).toBe(200);
@@ -370,6 +404,8 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
       const renewal = { object: 'invoice', id: 'in_renewal' + renewedKey, billing_reason: 'subscription_cycle',
         parent: { subscription_details: { subscription: 'sub_' + renewedKey, metadata: { creatorhub_checkout_id: checkout.id } } } };
       await deliverPaymentEvent(request, 'invoice.payment_failed', renewal);
+      await expect.poll(async () => (await notifications(higherMemberPage.request, higherHeaders, 'PAYMENT_FAILED')).length,
+        { timeout: 25000 }).toBe(1);
       const failedRenewal = (await invoices()).filter((invoice) => invoice.billingReason === 'subscription_cycle');
       expect(failedRenewal).toEqual([expect.objectContaining({ paymentState: 'FAILED', amountPaidMinor: 0 })]);
       await higherMemberPage.reload();
@@ -382,6 +418,8 @@ test('checkout, current paid audiences, private media and revocation', async ({ 
       await expect(saved).toContainText('Locked');
 
       await deliverPaymentEvent(request, 'invoice.paid', renewal);
+      await expect.poll(async () => (await notifications(higherMemberPage.request, higherHeaders, 'PAYMENT_RECOVERED')).length,
+        { timeout: 25000 }).toBe(1);
       await higherMemberPage.goto(membersPost.page);
       await expect(higherMemberPage.getByText(premiumBody, { exact: true })).toBeVisible();
       await expect(higherMemberPage.getByText(discussionBody, { exact: true })).toBeVisible();

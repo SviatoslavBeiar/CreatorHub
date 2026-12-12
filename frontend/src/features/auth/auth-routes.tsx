@@ -23,6 +23,8 @@ function safeCallback(path: unknown) {
   if (
     url.pathname === '/studio/monetization/return' ||
     url.pathname === '/studio/monetization/refresh' ||
+    url.pathname === '/notifications' ||
+    url.pathname === '/settings/notifications' ||
     url.pathname === '/settings/payments' ||
     url.pathname === '/settings/memberships' ||
     url.pathname === '/settings/memberships/return'

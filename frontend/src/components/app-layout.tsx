@@ -5,6 +5,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { messageFor } from '@/features/auth/auth-fields';
 import type { Account } from '@/features/auth/auth-api';
 import { canAccessWorkspace } from '@/features/auth/workspace-access';
+import { NotificationBell } from '@/features/notifications/notification-bell';
 import { ProfileImageView } from './profile-image-view';
 import { Button } from './button';
 import { FeedbackMessage } from './feedback-message';
@@ -38,6 +39,7 @@ export function AppLayout({ user }: { user: Account }) {
         <Wordmark />
         <div className="topbar-actions">
           <ThemeToggle />
+          <NotificationBell />
           <div
             className="account-control"
             onKeyDown={(event) => {
@@ -99,10 +101,12 @@ export function AppLayout({ user }: { user: Account }) {
           <NavLink to="/following">Following</NavLink>
           <NavLink to="/feed">Following feed</NavLink>
           <NavLink to="/saved">Saved posts</NavLink>
+          <NavLink to="/notifications">Notifications</NavLink>
           <NavLink to="/settings/profile">Profile settings</NavLink>
           <NavLink to="/settings/privacy">Privacy settings</NavLink>
           <NavLink to="/settings/security">Security settings</NavLink>
           <NavLink to="/settings/sessions">Active sessions</NavLink>
+          <NavLink to="/settings/notifications">Notification settings</NavLink>
           <NavLink to="/settings/account">Account management</NavLink>
           <NavLink to="/settings/payments">Payment history</NavLink>
           <NavLink to="/settings/memberships">My memberships</NavLink>

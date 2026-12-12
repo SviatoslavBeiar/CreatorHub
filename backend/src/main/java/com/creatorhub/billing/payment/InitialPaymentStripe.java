@@ -128,7 +128,8 @@ class InitialPaymentStripe {
             return new PaymentEvidence(session.getId(), ended ? "FAILED" : "PROCESSING", expires, subscriptionIdentity, null);
         }
         PaymentEvidence.Payment payment = validatePayment(client, attempt, invoice);
-        return new PaymentEvidence(session.getId(), "PAYMENT_CONFIRMED", expires, subscriptionIdentity, payment);
+        return new PaymentEvidence(session.getId(), "PAYMENT_CONFIRMED", expires, subscriptionIdentity, payment,
+                subscription.getTestClock() != null || invoice.getTestClock() != null);
     }
 
     private static void validateSubscription(PaymentStore.Attempt attempt, Session session, Subscription subscription) {

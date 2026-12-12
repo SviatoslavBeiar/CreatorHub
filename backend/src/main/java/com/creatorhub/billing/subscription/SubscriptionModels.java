@@ -17,7 +17,14 @@ final class SubscriptionModels {
                    long amountMinor, String currency, String interval, BigDecimal fee, String initialPaymentStatus) {}
 
     record ProviderState(String status, String itemId, Instant startedAt, Instant periodStart, Instant periodEnd, boolean cancelAtPeriodEnd,
-                         Instant cancelAt, Instant canceledAt, Instant endedAt, String latestInvoice, boolean scheduledByOtherFlow) {
+                         Instant cancelAt, Instant canceledAt, Instant endedAt, String latestInvoice, boolean scheduledByOtherFlow,
+                         Boolean providerTestClock) {
+        ProviderState(String status, String itemId, Instant startedAt, Instant periodStart, Instant periodEnd, boolean cancelAtPeriodEnd,
+                      Instant cancelAt, Instant canceledAt, Instant endedAt, String latestInvoice, boolean scheduledByOtherFlow) {
+            this(status, itemId, startedAt, periodStart, periodEnd, cancelAtPeriodEnd, cancelAt, canceledAt, endedAt, latestInvoice,
+                    scheduledByOtherFlow, null);
+        }
+
         boolean terminal() { return "canceled".equals(status) || "incomplete_expired".equals(status); }
         boolean canChange() { return MANAGEABLE.contains(status) && !scheduledByOtherFlow; }
         boolean matches(boolean desiredCancel) {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.13.0
+  version: 0.14.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -2930,8 +2930,115 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/notifications:
+    get:
+      summary: Read your notification inbox
+      security: [{bearerAuth: []}]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: unread
+          in: query
+          schema: { type: boolean, default: false }
+        - name: category
+          in: query
+          schema: { $ref: '#/components/schemas/NotificationCategory' }
+      responses:
+        '200':
+          description: Private, no-store response scoped to the current account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/users/me/notifications/unread-count:
+    get:
+      summary: Read your unread notification count
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Private, no-store response scoped to the current account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationUnreadCount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/users/me/notifications/{notificationId}/read:
+    patch:
+      summary: Mark your notification read
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/NotificationId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/notifications/{notificationId}/unread:
+    patch:
+      summary: Mark your notification unread
+      security: [{bearerAuth: [], csrfHeader: []}]
+      parameters:
+        - { $ref: '#/components/parameters/NotificationId' }
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/notifications/read-all:
+    post:
+      summary: Mark your currently visible notifications read
+      security: [{bearerAuth: [], csrfHeader: []}]
+      responses:
+        '204':
+          description: Operation completed.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/users/me/notification-preferences:
+    get:
+      summary: Read your supported channel preferences
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Private, no-store response scoped to the current account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      summary: Update your notification preferences
+      security: [{bearerAuth: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationPreferencesUpdate' }
+      responses:
+        '200':
+          description: Private, no-store response scoped to the current account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   parameters:
+    NotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     EngagementPostId:
       name: postId
       in: path
@@ -3230,6 +3337,53 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    NotificationCategory:
+      type: string
+      enum: [COMMUNITY, CONTENT, MEMBERSHIP, BILLING, ACCOUNT]
+    NotificationKind:
+      type: string
+      enum: [FOLLOW_CREATED, COMMENT_CREATED, COMMENT_REPLY_CREATED, POST_LIKED, COMMENT_LIKED, POST_PUBLISHED, MEMBERSHIP_STARTED, MEMBERSHIP_RENEWED, MEMBERSHIP_CANCELLATION_SCHEDULED, MEMBERSHIP_RESUMED, MEMBERSHIP_ENDED, PAYMENT_SUCCEEDED, PAYMENT_FAILED, PAYMENT_RECOVERED, CONNECT_ACCOUNT_READY, CONNECT_ACCOUNT_RESTRICTED, ACCOUNT_RESTRICTED, ACCOUNT_RESTORED]
+    NotificationItem:
+      type: object
+      required: [id, kind, category, message, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/NotificationKind' }
+        category: { $ref: '#/components/schemas/NotificationCategory' }
+        message: { type: string, description: Generic display text without protected excerpts. }
+        targetPath: { type: [string, 'null'], description: Authorized internal route when the resource is available. }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
+    NotificationPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/NotificationItem' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 50 }
+        total: { type: integer, minimum: 0 }
+    NotificationUnreadCount:
+      type: object
+      required: [count]
+      properties:
+        count: { type: integer, minimum: 0 }
+    NotificationPreference:
+      type: object
+      required: [kind, channel, enabled]
+      properties:
+        kind: { $ref: '#/components/schemas/NotificationKind' }
+        channel: { type: string, enum: [IN_APP, EMAIL] }
+        enabled: { type: boolean }
+    NotificationPreferences:
+      type: array
+      items: { $ref: '#/components/schemas/NotificationPreference' }
+    NotificationPreferencesUpdate:
+      type: object
+      required: [preferences]
+      properties:
+        preferences: { $ref: '#/components/schemas/NotificationPreferences' }
     NewEngagementComment:
       type: object
       description: Plain-text request. The JSON body has a 32 KiB limit.

@@ -125,7 +125,7 @@ class SubscriptionProvider {
         Instant cancelAt = instant(subscription.getCancelAt());
         return new ProviderState(status, item.getId(), instant(subscription.getStartDate()), start, end, atPeriodEnd, cancelAt,
                 instant(subscription.getCanceledAt()), instant(subscription.getEndedAt()), latestInvoice,
-                subscription.getSchedule() != null || (cancelAt != null && !atPeriodEnd));
+                subscription.getSchedule() != null || (cancelAt != null && !atPeriodEnd), subscription.getTestClock() != null);
     }
 
     static boolean portalFeatures(String config, Configuration value) {

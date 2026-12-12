@@ -107,26 +107,28 @@ class CreatorDiscovery {
                 .param("id", creator).param("now", CreatorStorage.utc(now)).query(Long.class).single();
     }
 
-    void follow(String slug, UUID viewer, Instant now) {
-        String result = jdbc.sql("""
+    Optional<UUID> follow(String slug, UUID viewer, Instant now) {
+        var result = jdbc.sql("""
                 with target as (
                     select c.id, c.user_id
                 """ + PUBLISHED + """
                     and lower(c.slug) = :slug
                 ), added as (
                     insert into creator_follows(follower_user_id, creator_id, created_at)
-                    select :viewer, id, :now from target where user_id <> :viewer on conflict do nothing
+                    select :viewer, id, :now from target where user_id <> :viewer on conflict do nothing returning creator_id
                 )
                 select case when not exists (select 1 from target) then 'UNAVAILABLE'
                             when exists (select 1 from target where user_id = :viewer) then 'SELF'
-                            else 'OK' end
-                """).param("viewer", viewer).param("slug", slug).param("now", CreatorStorage.utc(now)).query(String.class).single();
-        if ("UNAVAILABLE".equals(result)) {
+                            else 'OK' end as status, (select creator_id from added) as creator_id
+                """).param("viewer", viewer).param("slug", slug).param("now", CreatorStorage.utc(now))
+                .query((row, index) -> new FollowResult(row.getString("status"), row.getObject("creator_id", UUID.class))).single();
+        if ("UNAVAILABLE".equals(result.status())) {
             throw CreatorProblems.unavailable();
         }
-        if ("SELF".equals(result)) {
+        if ("SELF".equals(result.status())) {
             throw CreatorProblems.conflict("creator_self_follow", "You cannot follow your own creator page.");
         }
+        return Optional.ofNullable(result.added());
     }
 
     void unfollow(String slug, UUID viewer) {
@@ -137,6 +139,8 @@ class CreatorDiscovery {
     }
 
     private record View(CreatorProfile profile, long followers) {}
+
+    private record FollowResult(String status, UUID added) {}
 
     private record ViewedCreator(CreatorProfile profile, long followers, boolean following) {}
 }

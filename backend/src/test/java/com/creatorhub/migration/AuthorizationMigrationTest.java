@@ -41,6 +41,7 @@ class AuthorizationMigrationTest {
     private static final UUID EXISTING_ATTACHMENT = UUID.randomUUID();
     private static final UUID EXISTING_CHECKOUT = UUID.randomUUID();
     private static final UUID EXISTING_SUBSCRIPTION = UUID.randomUUID();
+    private static final UUID EXISTING_COMMENT = UUID.randomUUID();
 
     private static JdbcClient jdbc;
 
@@ -230,6 +231,13 @@ class AuthorizationMigrationTest {
             assertThat(phaseTwo.sql("select id from databasechangelog order by orderexecuted desc limit 1")
                     .query(String.class).single()).isEqualTo("016-stripe-entitlement-evidence");
             assertThat(phaseTwo.sql("select to_regclass('comments') is null").query(Boolean.class).single()).isTrue();
+            liquibase.update(1, new Contexts(), new LabelExpression());
+            connection.setAutoCommit(true);
+            phaseTwo.sql("insert into comments(id,post_id,author_id,body,created_at) values(?,?,?,'An existing comment',now())")
+                    .params(EXISTING_COMMENT, EXISTING_POST, ACTIVE_USER).update();
+            phaseTwo.sql("insert into post_bookmarks(post_id,user_id,saved_at) values(?,?,now())")
+                    .params(EXISTING_POST, ACTIVE_USER).update();
+            assertThat(phaseTwo.sql("select to_regclass('outbox_events') is null").query(Boolean.class).single()).isTrue();
             liquibase.update(new Contexts(), new LabelExpression());
         }
     }
@@ -237,7 +245,7 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("017-community-engagement");
+                .query(String.class).single()).isEqualTo("018-notifications");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
@@ -287,11 +295,15 @@ class AuthorizationMigrationTest {
     }
 
     @Test
-    void createsEmptyEngagementTablesOnThePopulatedPhaseTwelveSchema() {
+    void createsEmptyNotificationTablesAndPreservesPopulatedEngagement() {
         assertThat(jdbc.sql("""
-                select (select count(*) from comments) + (select count(*) from post_likes)
-                    + (select count(*) from comment_likes) + (select count(*) from post_bookmarks)
+                select (select count(*) from outbox_events) + (select count(*) from notifications)
+                    + (select count(*) from notification_preferences) + (select count(*) from notification_deliveries)
                 """).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select body from comments where id = ?").param(EXISTING_COMMENT).query(String.class).single())
+                .isEqualTo("An existing comment");
+        assertThat(jdbc.sql("select count(*) from post_bookmarks where post_id = ? and user_id = ?")
+                .params(EXISTING_POST, ACTIVE_USER).query(Long.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("select count(*) from posts where id = ?").param(EXISTING_POST).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(jdbc.sql("select count(*) from stripe_subscriptions where id = ?")

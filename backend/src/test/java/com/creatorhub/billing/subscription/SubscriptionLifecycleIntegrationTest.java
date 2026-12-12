@@ -2,6 +2,7 @@ package com.creatorhub.billing.subscription;
 
 import com.creatorhub.shared.exception.ApiProblem;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,8 +59,8 @@ class SubscriptionLifecycleIntegrationTest {
     @Test
     void schedulesAndResumesWithoutChangingOwnershipOrTheOriginalCheckout() {
         Fixture fixture = fixture();
-        var active = state(fixture, "active", false);
-        var scheduled = state(fixture, "active", true);
+        var active = state(fixture, "active", false, false);
+        var scheduled = state(fixture, "active", true, false);
         when(stripe.read(any())).thenReturn(active, scheduled, scheduled, active);
 
         assertThatThrownBy(() -> lifecycle.schedule(UUID.randomUUID(), fixture.membership(), true))
@@ -82,6 +83,25 @@ class SubscriptionLifecycleIntegrationTest {
         verify(stripe, times(1)).setCancellation(any(), eq(false), any());
         assertThat(jdbc.sql("select count(*) from stripe_subscription_operations where subscription_id=? and status='APPLIED'")
                 .param(fixture.membership()).query(Long.class).single()).isEqualTo(2);
+        assertThat(notificationKinds(fixture)).containsExactlyInAnyOrder("MEMBERSHIP_CANCELLATION_SCHEDULED", "MEMBERSHIP_RESUMED");
+    }
+
+    @Test
+    void emitsOneTerminationForOrdinaryEvidenceAndNoneForAProviderTestClock() {
+        Fixture ordinary = fixture();
+        Fixture simulated = fixture();
+        when(stripe.read(any())).thenAnswer(call -> {
+            SubscriptionModels.Binding binding = call.getArgument(0);
+            Fixture current = binding.id().equals(ordinary.membership()) ? ordinary : simulated;
+            return state(current, "canceled", false, current == simulated);
+        });
+
+        lifecycle.reconcile(ordinary.membership());
+        lifecycle.reconcile(ordinary.membership());
+        lifecycle.reconcile(simulated.membership());
+
+        assertThat(notificationKinds(ordinary)).containsExactly("MEMBERSHIP_ENDED");
+        assertThat(notificationKinds(simulated)).isEmpty();
     }
 
     @Test
@@ -208,9 +228,18 @@ class SubscriptionLifecycleIntegrationTest {
     }
 
     private static SubscriptionModels.ProviderState state(Fixture fixture, String status, boolean scheduled) {
+        return state(fixture, status, scheduled, null);
+    }
+
+    private static SubscriptionModels.ProviderState state(Fixture fixture, String status, boolean scheduled, Boolean testClock) {
         return new SubscriptionModels.ProviderState(status, "si_" + compact(fixture.membership()), START, START, END, scheduled,
                 scheduled ? END : null, null, "canceled".equals(status) ? END : null,
-                "in_" + compact(fixture.membership()), false);
+                "in_" + compact(fixture.membership()), false, testClock);
+    }
+
+    private List<String> notificationKinds(Fixture fixture) {
+        return jdbc.sql("select kind from outbox_events where resource_id=? and recipient_id=?")
+                .params(fixture.membership(), fixture.owner()).query(String.class).list();
     }
 
     private static String compact(UUID id) { return id.toString().replace("-", ""); }

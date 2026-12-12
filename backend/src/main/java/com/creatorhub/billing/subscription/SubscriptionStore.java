@@ -1,6 +1,8 @@
 package com.creatorhub.billing.subscription;
 
 import com.creatorhub.creator.CreatorVisibility;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -52,9 +54,11 @@ class SubscriptionStore {
     private static final String INVOICE_SCOPE = " FROM stripe_invoices WHERE subscription_id = :membership";
     private static final String OPERATION_FIELDS = "id, subscription_id, desired_cancel, created_at, claim_token";
     private final JdbcClient jdbc;
+    private final DomainOutbox outbox;
 
-    SubscriptionStore(JdbcClient jdbc) {
+    SubscriptionStore(JdbcClient jdbc, DomainOutbox outbox) {
         this.jdbc = jdbc;
+        this.outbox = outbox;
     }
 
     Page<Entry> memberships(UUID owner, String creator, boolean blocking, String platform, boolean enabled,
@@ -131,6 +135,19 @@ class SubscriptionStore {
     }
 
     boolean apply(Binding binding, ProviderState state, UUID observation, Instant now, boolean release) {
+        var previous = jdbc.sql("""
+                SELECT s.provider_status, s.cancel_at_period_end OR s.cancel_at IS NOT NULL AS scheduled,
+                    s.initial_payment_status, c.subscriber_user_id, EXISTS(
+                        SELECT 1 FROM stripe_invoices i WHERE i.subscription_id = s.id AND i.provider_test_clock IS TRUE
+                    ) AS simulated_history
+                FROM stripe_subscriptions s JOIN checkout_sessions c ON c.id = s.checkout_id
+                WHERE s.id = :id AND s.lifecycle_attempt_id = :attempt FOR UPDATE OF s
+                """).param("id", binding.id()).param("attempt", observation).query((row, ignored) -> new PriorLifecycle(
+                        row.getString("provider_status"), row.getBoolean("scheduled"), row.getString("initial_payment_status"),
+                        row.getObject("subscriber_user_id", UUID.class), row.getBoolean("simulated_history"))).optional();
+        if (previous.isEmpty()) {
+            return false;
+        }
         int rows = jdbc.sql("""
                 UPDATE stripe_subscriptions SET provider_status = :status, stripe_subscription_item_id = :item,
                     started_at = :startedAt,
@@ -151,7 +168,30 @@ class SubscriptionStore {
                     WHERE id = :checkout AND status = 'PAYMENT_CONFIRMED' AND purchase_released_at IS NULL
                     """).param("checkout", binding.checkout()).param("now", utc(now)).update();
         }
+        if (rows == 1) {
+            recordLifecycle(binding.id(), previous.get(), state, observation, now);
+        }
         return rows == 1;
+    }
+
+    private void recordLifecycle(UUID membership, PriorLifecycle previous, ProviderState state, UUID observation, Instant now) {
+        if (!Boolean.FALSE.equals(state.providerTestClock()) || previous.simulatedHistory()
+                || !"CONFIRMED".equals(previous.initialPayment())
+                || "canceled".equals(previous.status()) || "incomplete_expired".equals(previous.status())) {
+            return;
+        }
+        Kind event;
+        Instant at = now;
+        boolean scheduled = state.cancelAtPeriodEnd() || state.cancelAt() != null;
+        if (state.terminal()) {
+            event = Kind.MEMBERSHIP_ENDED;
+            if (state.endedAt() != null) at = state.endedAt();
+        } else if (previous.scheduled() != scheduled) {
+            event = scheduled ? Kind.MEMBERSHIP_CANCELLATION_SCHEDULED : Kind.MEMBERSHIP_RESUMED;
+        } else {
+            return;
+        }
+        outbox.append(event, membership, null, null, previous.subscriber(), observation.toString(), at);
     }
 
     void observationFailure(UUID membership, UUID observation, String status) {
@@ -209,6 +249,9 @@ class SubscriptionStore {
                 row.getString("stripe_subscription_item_id"), row.getLong("amount_minor"), row.getString("currency"),
                 row.getString("billing_interval"), row.getBigDecimal("fee_percent"), row.getString("initial_payment_status"));
     }
+
+    private record PriorLifecycle(String status, boolean scheduled, String initialPayment, UUID subscriber,
+                                  boolean simulatedHistory) { }
 
     private static Operation operation(ResultSet row, boolean first) throws SQLException {
         return new Operation(row.getObject("id", UUID.class), row.getObject("subscription_id", UUID.class),

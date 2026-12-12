@@ -4,7 +4,12 @@ import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
-record PaymentEvidence(String sessionId, String status, Instant expiresAt, Subscription subscription, Payment payment) {
+record PaymentEvidence(String sessionId, String status, Instant expiresAt, Subscription subscription, Payment payment,
+                       Boolean providerTestClock) {
+    PaymentEvidence(String sessionId, String status, Instant expiresAt, Subscription subscription, Payment payment) {
+        this(sessionId, status, expiresAt, subscription, payment, null);
+    }
+
     record Subscription(String id, String status) { }
 
     record Payment(String invoiceId, String invoicePaymentId, String intentId, String chargeId,

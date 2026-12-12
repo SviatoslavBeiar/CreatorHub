@@ -45,7 +45,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - Billing uses the creator module's current owner policy. It stores a stable creator UUID and a platform-scoped Stripe mapping. Studio mutations use the owner's current session and CSRF controls. The Connect webhook verifies Stripe independently and can reconcile only an existing mapping. No catalog, post or media policy depends on Stripe onboarding. [ADR 013](adr/0013-stripe-connect.md)
 - Checkout resolves eligibility and an immutable catalog offer server-side. The billing-owned reservation coordinates checkout creation and independent platform events. Financial reconciliation stores initial subscription identity and payment history without exposing it through the post entitlement boundary. [ADR 014](adr/0014-stripe-checkout.md)
 - Billing owns subscription lifecycle snapshots, cancellation intents, invoices, payment evidence and verified paid periods. Its entitlement boundary returns qualifying tiers from current, verified PostgreSQL evidence. Stripe remains the recurring collector and is contacted by reconciliation outside the content request path. [Subscription lifecycle ADR](adr/0015-stripe-subscription-lifecycle.md) · [Entitlement ADR](adr/0016-paid-content-entitlements.md)
-- The database design describes an outbox for workflows that need durable retries. Add a dispatcher with the first concrete use case.
+- Domain transactions append identifier-only events through the shared outbox writer. The notification module resolves authoritative recipients, checks current post access, and dispatches private in-app and optional email effects. [Notification ADR](adr/0018-notifications-outbox.md)
 
 ## HTTP and runtime
 
