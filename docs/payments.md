@@ -135,6 +135,10 @@ The public offers endpoint reads the persisted observation without contacting St
 
 PLN offers have a minimum of 2.00 PLN. USD offers use a 1.00 USD application minimum to leave room for conversion against the platform's PLN settlement minimum. Stripe still applies its own limits. A buyer can hold multiple memberships in one currency. While a membership or pending checkout still occupies a different currency, another currency returns a conflict before a new purchase is reserved. The public offer availability flag describes the offer and does not include that buyer-specific check. [Stripe charge minimums](https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts) · [Stripe Customer currency rules](https://support.stripe.com/questions/why-are-customers-locked-to-a-specific-currency-and-can-not-be-moved-to-a-price-in-another-currency)
 
+## Creator reporting
+
+Creator Studio analytics sums successful ordinary payments by transaction currency and payment time. Gross collections are before adjustments. Confirmed fee totals are available only when all included fees were recorded in the charge currency. Current MRR, ARR and ARPU are based on qualifying paid coverage and immutable prices. No report estimates bank payouts or calls Stripe during a request. [Analytics metric contract](adr/0019-creator-analytics.md)
+
 ## Premium access after payment
 
 Committed ordinary Sandbox billing and membership transitions can enqueue private notifications. Known simulated and unknown evidence are excluded. Initial success, renewal, failure and recovery use stable local billing identities. Optional CreatorHub billing email is opt-in to reduce overlap with existing Stripe receipts. [Notification ADR](adr/0018-notifications-outbox.md)

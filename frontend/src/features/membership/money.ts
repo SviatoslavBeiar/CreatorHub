@@ -26,7 +26,7 @@ const digits = new Intl.NumberFormat(undefined, {
 export function formatMoney({
   amountMinor,
   currency,
-}: Pick<PublicPrice, 'amountMinor' | 'currency'>): string {
+}: Pick<PublicPrice, 'currency'> & { amountMinor: number | string }): string {
   let formatter = formatters.get(currency);
   if (!formatter) {
     formatter = new Intl.NumberFormat(undefined, {
@@ -39,10 +39,12 @@ export function formatMoney({
     formatters.set(currency, formatter);
   }
   const minor = BigInt(amountMinor);
+  const whole = minor / 100n;
+  const absoluteFraction = (minor < 0n ? -minor : minor) % 100n;
   return formatter
-    .formatToParts(minor / 100n)
+    .formatToParts(minor < 0n && whole === 0n ? -0 : whole)
     .map((part) =>
-      part.type === 'fraction' ? digits.format(minor % 100n) : part.value,
+      part.type === 'fraction' ? digits.format(absoluteFraction) : part.value,
     )
     .join('');
 }

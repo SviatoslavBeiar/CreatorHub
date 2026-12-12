@@ -79,6 +79,7 @@ class StripeCheckoutIntegrationTest {
     private static final String PLATFORM = "acct_CheckoutPlatform";
     private static final String CHECKOUT = "/api/v1/billing/checkout/sessions";
     private static final String WEBHOOK = "/api/v1/webhooks/stripe/platform";
+    private static final String ANALYTICS = "/api/v1/creators/me/analytics";
     private static final String SECRET = "whsec_" + compact(UUID.randomUUID());
 
     @Container @ServiceConnection
@@ -207,6 +208,96 @@ class StripeCheckoutIntegrationTest {
     private String creatorSlug(Fixture fixture) {
         return jdbc.sql("select slug from creator_profiles where user_id = ?")
                 .param(fixture.creator().id()).query(String.class).single();
+    }
+
+    @Test
+    void ownerAnalyticsPreservesCollectionsWhileOnlyFreshOrdinaryCoverageCounts() throws Exception {
+        Coverage coverage = paidCoverage(Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(40));
+        Fixture fixture = coverage.fixture();
+        jdbc.sql("insert into creator_follows(creator_id,follower_user_id) values (?,?)")
+                .params(coverage.creator(), fixture.buyer().id()).update();
+        jdbc.sql("update stripe_subscriptions set cancel_at_period_end=true where checkout_id=?")
+                .param(coverage.checkout()).update();
+        jdbc.sql("update membership_tiers set status='ARCHIVED', archived_at=now() where id=?").param(coverage.tier()).update();
+        webhook(invoiceEvent("evt_analytics_replay" + compact(coverage.checkout()), coverage.checkout(), coverage.payment().invoiceId(),
+                "sub_" + compact(coverage.checkout()), "invoice.paid")).andExpect(status().isNoContent());
+
+        analytics(fixture.creator(), "/overview?currency=PLN")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.financialHistoryStatus").value("CURRENT"))
+                .andExpect(jsonPath("$.revenue[0].grossMinor").value("500"))
+                .andExpect(jsonPath("$.revenue[0].platformFeesMinor").value("50"))
+                .andExpect(jsonPath("$.revenue[0].afterPlatformFeesMinor").value("450"))
+                .andExpect(jsonPath("$.revenue[0].recurring.mrrMinor").value("500"))
+                .andExpect(jsonPath("$.revenue[0].recurring.arrMinor").value("6000"))
+                .andExpect(jsonPath("$.members.scheduledCancellations").value(1))
+                .andExpect(jsonPath("$.members.newPaidMembers").value(1))
+                .andExpect(jsonPath("$.audience.paidFollowers").value(1))
+                .andExpect(jsonPath("$.audience.uniqueCurrentAudience").value(1))
+                .andExpect(jsonPath("$.tiers[0].status").value("ARCHIVED"));
+        var emptyOwner = fixture("USD", 1_000).creator();
+        analytics(emptyOwner, "/overview?creatorId=" + coverage.creator())
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revenue[0].currency").value("USD"))
+                .andExpect(jsonPath("$.revenue[0].grossMinor").value("0"))
+                .andExpect(jsonPath("$.members.active").value(0));
+
+        jdbc.sql("update stripe_invoices set financial_verified_at = now() - interval '62 minutes' where stripe_invoice_id=?")
+                .param(coverage.payment().invoiceId()).update();
+        analytics(fixture.creator(), "/overview").andExpect(status().isOk())
+                .andExpect(jsonPath("$.members.snapshotStatus").value("PARTIAL"))
+                .andExpect(jsonPath("$.members.active").value(0))
+                .andExpect(jsonPath("$.revenue[0].grossMinor").value("500"))
+                .andExpect(jsonPath("$.revenue[0].recurring.mrrMinor").doesNotExist());
+
+        jdbc.sql("update stripe_invoices set provider_test_clock = true where stripe_invoice_id=?")
+                .param(coverage.payment().invoiceId()).update();
+        analytics(fixture.creator(), "/overview").andExpect(status().isOk())
+                .andExpect(jsonPath("$.revenue[0].grossMinor").value("0"))
+                .andExpect(jsonPath("$.members.newPaidMembers").value(0))
+                .andExpect(jsonPath("$.members.active").value(0));
+    }
+
+    @Test
+    void analyticsExportsSafeOwnerDataAndExcludesHiddenDiscussionAndBookmarks() throws Exception {
+        Fixture fixture = fixture();
+        UUID creator = jdbc.sql("select id from creator_profiles where user_id=?").param(fixture.creator().id()).query(UUID.class).single();
+        UUID postId = discussionPost(creator, "analytics-test", "PUBLIC");
+        jdbc.sql("update posts set title='=SUM(1,2)' where id=?").param(postId).update();
+        jdbc.sql("insert into post_likes(post_id,user_id) values (?,?)").params(postId, fixture.buyer().id()).update();
+        jdbc.sql("insert into post_likes(post_id,user_id,created_at) values (?,?,null)").params(postId, fixture.stranger().id()).update();
+        jdbc.sql("insert into post_bookmarks(post_id,user_id,saved_at) values (?,?,now())")
+                .params(postId, fixture.buyer().id()).update();
+        UUID visible = UUID.randomUUID();
+        UUID hidden = UUID.randomUUID();
+        jdbc.sql("insert into comments(id,post_id,author_id,body,created_at) values (?,?,?,'Visible',now())")
+                .params(visible, postId, fixture.buyer().id()).update();
+        jdbc.sql("insert into comments(id,post_id,author_id,body,created_at,status,hidden_at) values (?,?,?,'Hidden',now(),'HIDDEN',now())")
+                .params(hidden, postId, fixture.buyer().id()).update();
+        for (UUID parent : List.of(visible, hidden)) {
+            jdbc.sql("insert into comments(id,post_id,parent_id,author_id,body,created_at) values (?,?,?,?,'Reply',now())")
+                    .params(UUID.randomUUID(), postId, parent, fixture.buyer().id()).update();
+        }
+        analytics(fixture.creator(), "/overview?days=7").andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.likes").value(1))
+                .andExpect(jsonPath("$.content.undatedLikes").value(1))
+                .andExpect(jsonPath("$.content.comments").value(1))
+                .andExpect(jsonPath("$.content.replies").value(1))
+                .andExpect(jsonPath("$.content.bookmarks").doesNotExist());
+        var csv = analytics(fixture.creator(), "/export?report=content").andExpect(status().isOk())
+                .andReturn().getResponse();
+        assertThat(csv.getHeader("Cache-Control")).contains("no-store");
+        assertThat(csv.getContentType()).startsWith("text/csv");
+        assertThat(csv.getContentAsString()).contains("\"'=SUM(1,2)\"").doesNotContain("bookmark", "Visible", "Reply");
+        analytics(fixture.buyer(), "/overview").andExpect(status().isForbidden());
+        jdbc.sql("insert into user_roles(user_id,role_id) select ?,id from roles where name='ADMIN'").param(fixture.buyer().id()).update();
+        analytics(fixture.buyer(), "/export").andExpect(status().isForbidden());
+        mvc.perform(get(ANALYTICS + "/overview")).andExpect(status().isUnauthorized());
+        analytics(fixture.creator(), "/overview?timezone=not-a-zone").andExpect(status().isBadRequest());
+        jdbc.sql("update users set status='BANNED' where id=?").param(fixture.creator().id()).update();
+        analytics(fixture.creator(), "/export").andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions analytics(Identity identity, String path) throws Exception {
+        return mvc.perform(get(ANALYTICS + path).header(AUTHORIZATION, bearer(identity)));
     }
 
     @Test

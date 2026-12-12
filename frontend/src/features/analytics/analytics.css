@@ -1,0 +1,244 @@
+.analytics-workspace,
+.analytics-section,
+.analytics-currency-report {
+  min-width: 0;
+}
+
+.analytics-section,
+.analytics-currency-report {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.analytics-section-heading {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.analytics-filter-grid,
+.analytics-chart-grid,
+.analytics-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+}
+
+.analytics-field {
+  display: grid;
+  align-content: end;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.analytics-field select,
+.analytics-field input {
+  min-width: 0;
+  width: 100%;
+  min-height: 2.65rem;
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.analytics-actions,
+.analytics-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+}
+
+.analytics-export .notice {
+  flex: 1 1 100%;
+}
+
+.analytics-metrics {
+  gap: 0.65rem;
+}
+
+.analytics-metrics > div {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--muted), var(--card) 50%);
+}
+
+.analytics-metrics dt {
+  color: var(--muted-foreground);
+  font-size: 0.83rem;
+}
+
+.analytics-metrics dd {
+  margin-top: 0.2rem;
+  font-size: clamp(1.05rem, 2vw, 1.3rem);
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.analytics-currency-report h3,
+.analytics-currency-report h4,
+.analytics-chart figcaption {
+  font-weight: 680;
+}
+
+.analytics-chart-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.analytics-chart {
+  display: grid;
+  margin: 0;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  padding: 0.85rem;
+}
+
+.analytics-plot {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 0.35rem 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.73rem;
+}
+
+.analytics-y-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  max-width: 6rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.analytics-x-labels {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.analytics-plot-field {
+  position: relative;
+  min-height: 8rem;
+  margin-block: 0.35rem;
+  border-block: 1px solid var(--border);
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px
+    no-repeat;
+}
+
+.analytics-area {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--primary) 75%, var(--card));
+}
+
+.analytics-chart-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 0.65rem;
+  height: 0.65rem;
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.analytics-chart-control {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+}
+
+.analytics-chart-control input {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+.analytics-bars {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.analytics-bars li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(2rem, 1fr) auto;
+  gap: 0.45rem;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.analytics-bar-track {
+  display: block;
+  height: 0.55rem;
+  border-radius: 0.3rem;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.analytics-bar-track > span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+}
+
+.analytics-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.analytics-table th,
+.analytics-table td {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.analytics-table tbody th {
+  min-width: 8rem;
+  overflow-wrap: anywhere;
+}
+
+.analytics-table tbody th small {
+  display: block;
+  font-weight: 400;
+}
+
+.analytics-activity li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.45rem;
+  border-top: 1px solid var(--border);
+  padding-block: 0.6rem;
+}
+
+.analytics-activity li div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.analytics-activity li span {
+  display: block;
+}
+
+.analytics-activity time {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}

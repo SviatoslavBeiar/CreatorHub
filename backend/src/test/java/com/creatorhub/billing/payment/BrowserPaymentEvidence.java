@@ -1,10 +1,13 @@
 package com.creatorhub.billing.payment;
 
 import com.creatorhub.billing.checkout.StripeCheckoutGateway;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +16,7 @@ import org.springframework.context.annotation.Primary;
 @TestConfiguration(proxyBeanMethods = false)
 public class BrowserPaymentEvidence {
     private static final long EXPIRING_MEMBERSHIP_FIXTURE_AMOUNT = 3500;
+    private static final long TEST_CLOCK_FIXTURE_AMOUNT = 1717;
 
     @Bean
     @Primary
@@ -37,13 +41,15 @@ public class BrowserPaymentEvidence {
                         : start.atOffset(ZoneOffset.UTC).plusMonths("MONTHLY".equals(attempt.interval()) ? 1 : 12).toInstant();
                 var period = new ServicePeriod(start, end);
                 String reason = renewal ? "subscription_cycle" : "subscription_create";
+                String currency = attempt.currency().toLowerCase(Locale.ROOT);
                 if (renewal && "invoice.payment_failed".equals(eventType)) {
-                    return new InvoiceObservation(invoiceId, "open", reason, "pln", attempt.amount(), 0,
+                    return new InvoiceObservation(invoiceId, "open", reason, currency, attempt.amount(), 0,
                             attempt.amount(), "FAILED", period, start, null, null, null, null, false);
                 }
-                return new InvoiceObservation(invoiceId, "paid", reason, "pln", attempt.amount(),
+                return new InvoiceObservation(invoiceId, "paid", reason, currency, attempt.amount(),
                         attempt.amount(), 0, "PAID", period, start, start, null,
-                        new InitialPaymentStripe.VerifiedPayment(payment(attempt, renewal), FinancialValidity.VALID), null, false);
+                        new InitialPaymentStripe.VerifiedPayment(payment(attempt, renewal), FinancialValidity.VALID), null,
+                        testClock(attempt));
             }
         };
     }
@@ -64,7 +70,8 @@ public class BrowserPaymentEvidence {
                                     session.expiresAt(), null, null));
                 }
                 return Optional.of(new PaymentEvidence(attempt.sessionId(), "PAYMENT_CONFIRMED", session.expiresAt(),
-                        new PaymentEvidence.Subscription("sub_" + key(attempt), "active"), payment(attempt, false), false));
+                        new PaymentEvidence.Subscription("sub_" + key(attempt), "active"), payment(attempt, false),
+                        testClock(attempt)));
             }
         };
     }
@@ -84,7 +91,13 @@ public class BrowserPaymentEvidence {
 
     private static PaymentEvidence.Payment payment(PaymentStore.Attempt attempt, boolean renewal) {
         String key = (renewal ? "renewal" : "") + key(attempt);
+        long fee = BigDecimal.valueOf(attempt.amount()).multiply(attempt.feePercent()).movePointLeft(2)
+                .setScale(0, RoundingMode.HALF_UP).longValueExact();
         return new PaymentEvidence.Payment("in_" + key, "inpay_" + key, "pi_" + key, "ch_" + key,
-                "tr_" + key, "fee_" + key, null, paymentStart(attempt, renewal));
+                "tr_" + key, "fee_" + key, fee, paymentStart(attempt, renewal));
+    }
+
+    private static boolean testClock(PaymentStore.Attempt attempt) {
+        return attempt.amount() == TEST_CLOCK_FIXTURE_AMOUNT && "PLN".equals(attempt.currency());
     }
 }

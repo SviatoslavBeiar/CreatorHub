@@ -134,6 +134,7 @@ public class SecurityConfiguration {
                         .requestMatchers(OWNER_MEDIA, OWNER_MEDIA + "/**").hasRole("CREATOR")
                         .requestMatchers(CREATORS + "/me/tiers", CREATORS + "/me/tiers/**").hasRole("CREATOR")
                         .requestMatchers(CREATORS + "/me/posts", CREATORS + "/me/posts/**").hasRole("CREATOR")
+                        .requestMatchers(HttpMethod.GET, CREATORS + "/me/analytics/overview", CREATORS + "/me/analytics/export").hasRole("CREATOR")
                         .requestMatchers(HttpMethod.GET, MONETIZATION).hasRole("CREATOR")
                         .requestMatchers(HttpMethod.POST, MONETIZATION + "/connect", MONETIZATION + "/onboarding-link",
                                 MONETIZATION + "/refresh", MONETIZATION + "/dashboard-link").hasRole("CREATOR")

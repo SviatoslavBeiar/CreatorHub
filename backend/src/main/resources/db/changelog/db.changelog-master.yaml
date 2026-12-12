@@ -53,3 +53,6 @@ databaseChangeLog:
   - include:
       file: notification/018-notifications.sql
       relativeToChangelogFile: true
+  - include:
+      file: analytics/019-creator-analytics.sql
+      relativeToChangelogFile: true

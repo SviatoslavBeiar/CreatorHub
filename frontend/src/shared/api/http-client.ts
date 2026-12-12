@@ -39,6 +39,23 @@ export async function requestImage(
   return response.blob();
 }
 
+export async function requestCsv(path: `/${string}`, options: RequestInit) {
+  const response = await request(path, `text/csv, ${problemMediaType}`, {
+    ...options,
+    redirect: 'error',
+  });
+  if (
+    response.headers
+      .get('content-type')
+      ?.split(';')[0]
+      ?.trim()
+      .toLowerCase() !== 'text/csv'
+  ) {
+    throw new Error('Unexpected CSV response.');
+  }
+  return response.blob();
+}
+
 async function request(
   path: `/${string}`,
   accept: string,

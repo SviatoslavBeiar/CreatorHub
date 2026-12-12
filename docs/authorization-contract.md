@@ -87,3 +87,7 @@ Anonymous readers may see visible discussion on published public posts. Other di
 ## Notifications
 
 Inbox and preference operations are scoped to the current session's user. Read-state mutations require CSRF and return 404 for another user's notification. The timeline re-evaluates relevant post and comment access and withholds obsolete targets. Publication delivery uses the exact current entitlement or following policy. Billing notices stay private to the account that owns the activity. [Notification ADR](adr/0018-notifications-outbox.md)
+
+## Creator analytics
+
+Overview and CSV export derive creator identity from the authenticated, eligible Creator Studio owner. Staff roles confer no access to another creator's analytics. Date, timezone, currency and report parameters affect filtering only. [Analytics ADR](adr/0019-creator-analytics.md)

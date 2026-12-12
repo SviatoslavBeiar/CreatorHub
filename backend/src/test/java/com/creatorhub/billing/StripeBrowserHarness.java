@@ -18,6 +18,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,7 +56,7 @@ public class StripeBrowserHarness {
     }
 
     private static final class BrowserCheckoutGateway implements StripeCheckoutGateway {
-        private final ConcurrentHashMap<String, Long> prices = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, BrowserPrice> prices = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
 
         @Override public String product(UUID operation, UUID tierId, String name, String existingId) {
@@ -67,7 +68,7 @@ public class StripeBrowserHarness {
         @Override public String price(UUID operation, UUID priceId, String productId, long amountMinor,
                                       String currency, String interval, String existingId) {
             String id = existingId == null ? key("price_", operation) : existingId;
-            prices.putIfAbsent(id, amountMinor);
+            prices.putIfAbsent(id, new BrowserPrice(amountMinor, currency.toLowerCase(Locale.ROOT)));
             return id;
         }
 
@@ -75,9 +76,10 @@ public class StripeBrowserHarness {
 
         @Override public Session createSession(SessionRequest request) {
             String id = key("cs_test_", request.checkoutId());
+            BrowserPrice price = prices.get(request.price());
             return sessions.computeIfAbsent(id, ignored -> new Session(id, false, "subscription", "open", "unpaid",
                     request.customer(), request.checkoutId().toString(), request.checkoutId().toString(),
-                    prices.get(request.price()), "pln", request.expiresAt(),
+                    price.amountMinor(), price.currency(), request.expiresAt(),
                     "https://checkout.stripe.com/c/pay/" + id, request.price(), 1L));
         }
 
@@ -94,6 +96,8 @@ public class StripeBrowserHarness {
         }
 
         private static String key(String prefix, UUID id) { return prefix + id.toString().replace("-", ""); }
+
+        private record BrowserPrice(long amountMinor, String currency) { }
     }
 
     static final class BrowserGateway implements StripeConnectGateway, AutoCloseable {
