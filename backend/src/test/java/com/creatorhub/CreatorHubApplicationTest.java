@@ -70,7 +70,7 @@ class CreatorHubApplicationTest {
                         "008-creator-profiles", "009-membership-tiers", "010-posts", "011-advanced-media",
                         "012-stripe-connect", "013-stripe-checkout", "014-stripe-initial-payment",
                         "015-stripe-subscription-lifecycle", "016-stripe-entitlement-evidence", "017-community-engagement",
-                        "018-notifications");
+                        "018-notifications", "019-creator-analytics");
         assertThat(jdbc.sql("""
                 select table_name from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'

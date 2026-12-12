@@ -76,6 +76,10 @@ From a published public post, sign in with a separate verified account to commen
 
 Use a separate verified account to follow a test creator, then publish a test post as that creator. Open the notification bell or [Notification Center](http://127.0.0.1:3000/notifications) to see each account's own events. Mark an item read and reload to verify the unread count. Use [Notification settings](http://127.0.0.1:3000/settings/notifications) to opt into supported billing emails. The isolated Stripe adapter tests verify delivery through [test Mailpit](http://127.0.0.1:8325). The default Compose runtime uses [its own Mailpit](http://127.0.0.1:8025). [Notification ADR](docs/adr/0018-notifications-outbox.md)
 
+## Verify Creator Studio analytics
+
+Open [Creator Studio Analytics](http://127.0.0.1:3000/studio/analytics) as a creator. Select a reporting range and timezone, then compare the period's successful collections with payment records in the same currency. Recurring figures and current audience are snapshots. Use the export controls to download revenue, tier or content results for the same range. Compare the eligible creator's report against a separate account to confirm each workspace displays its own data. [Analytics metric contract](docs/adr/0019-creator-analytics.md)
+
 ## Verify the Media Library
 
 Sign in as a verified creator and open [Media Library](http://127.0.0.1:3000/studio/media). Upload a supported image or a short audio or video file and confirm it appears with its byte size. Open a post draft, select the uploaded asset and save the attachment. Preview privately, then publish the post and open it as a visitor. For a followers-only post, use a separate account to verify that the attachment appears after following and is removed after unfollowing.

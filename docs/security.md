@@ -76,4 +76,6 @@ Discussion uses the current full-post access decision on each request. Comments 
 
 Notification lists, unread state and preferences require the authenticated recipient. Staff roles confer no inbox access. Workers use source relationships and live account and entitlement checks. Generic display text excludes private identities and protected excerpts. Post and discussion links are rebuilt only when the resource remains available. Preferences control optional notification channels and leave account verification and recovery email intact. [Notification ADR](adr/0018-notifications-outbox.md)
 
+Analytics and CSV responses are private and non-cacheable. Ownership is derived from the session. Exports exclude subscriber identities, webhook payloads, private bookmark activity and Stripe object identifiers. Creator-authored CSV cells are escaped and formula-prefixed where necessary. [Analytics ADR](adr/0019-creator-analytics.md)
+
 [API contract](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) · [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)

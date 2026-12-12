@@ -37,12 +37,18 @@ function Await-Health([string]$url) {
 }
 
 $values = Read-Vars $environmentPath
-$required = @{POSTGRES_PORT = '55432'; MAILPIT_SMTP_PORT = '1125'; MAILPIT_WEB_PORT = '8325'
+$required = @{POSTGRES_PORT = '55432'; MAILPIT_WEB_PORT = '8325'
     CREATORHUB_MEDIA_PORT = '19000'; FRONTEND_PORT = '3300'; BACKEND_PORT = '8380'}
 foreach ($key in $required.Keys) {
     if ($values[$key] -ne $required[$key]) { throw "Set isolated test port $key to $($required[$key])." }
     Set-Item "Env:$key" $required[$key]
 }
+$smtpPort = 0
+if (![int]::TryParse($values.MAILPIT_SMTP_PORT, [ref]$smtpPort) -or $smtpPort -lt 1026 -or $smtpPort -gt 65535 -or
+    [string]$smtpPort -in $required.Values -or $smtpPort -eq 8489) {
+    throw 'Set MAILPIT_SMTP_PORT to an available high port reserved for the isolated harness.'
+}
+$env:MAILPIT_SMTP_PORT = [string]$smtpPort
 if (!$values.POSTGRES_PASSWORD) { throw 'Set a dedicated PostgreSQL password in the isolated environment file.' }
 if ($values.CREATORHUB_MEDIA_ENV_FILE -notmatch '^\.local[/\\][A-Za-z0-9-]+\.env$' -or
     $values.CREATORHUB_MEDIA_ENV_FILE -match '[/\\]media\.env$' -or
@@ -101,7 +107,7 @@ try {
     $env:CREATORHUB_AUTH_FRONTEND_URL = 'http://127.0.0.1:3300'
     $env:CREATORHUB_MEDIA_ENDPOINT = 'http://127.0.0.1:19000'
     $env:SPRING_MAIL_HOST = '127.0.0.1'
-    $env:SPRING_MAIL_PORT = '1125'
+    $env:SPRING_MAIL_PORT = [string]$smtpPort
     $env:API_PROXY_TARGET = 'http://127.0.0.1:8380'
     $env:STRIPE_ENABLED = 'true'
     $env:STRIPE_MODE = 'sandbox'

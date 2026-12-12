@@ -14,8 +14,11 @@ async function verifiedAccount(page, request, displayName) {
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Confirm password', { exact: true }).fill(password);
+  const registered = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `${auth}/register` && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /check your inbox/i })).toBeVisible();
+  expect((await registered).status()).toBe(202);
+  await expect(page.getByRole('heading', { name: /check your inbox/i })).toBeVisible({ timeout: 15_000 });
   let messageId;
   await expect.poll(async () => {
     const response = await request.get(`${inbox}/api/v1/messages`);

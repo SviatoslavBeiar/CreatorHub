@@ -293,6 +293,10 @@ erDiagram
 
 Recipient-owned entries cascade on hard account deletion. Events with deliveries or inbox entries cannot be hard-deleted. Bounded timeline retention leaves compact outbox and delivery identities available for deduplication. [Notification ADR](adr/0018-notifications-outbox.md)
 
+## Creator analytics
+
+Analytics derives period reports from authoritative billing and engagement tables and current membership counts from the billing entitlement predicate. Receipt identity and currency are preserved. Migration `019-creator-analytics` adds a paid Checkout index keyed by creator and platform for report scoping. It also adds a timestamp default for new post likes while preserving legacy rows as undated. The date filter excludes undated likes and the report discloses their surviving count separately. Reporting creates no analytics ledger or historical backfill. [Analytics ADR](adr/0019-creator-analytics.md)
+
 ## Operations (planned)
 
 ```mermaid

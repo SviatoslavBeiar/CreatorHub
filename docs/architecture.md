@@ -47,6 +47,8 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - Billing owns subscription lifecycle snapshots, cancellation intents, invoices, payment evidence and verified paid periods. Its entitlement boundary returns qualifying tiers from current, verified PostgreSQL evidence. Stripe remains the recurring collector and is contacted by reconciliation outside the content request path. [Subscription lifecycle ADR](adr/0015-stripe-subscription-lifecycle.md) · [Entitlement ADR](adr/0016-paid-content-entitlements.md)
 - Domain transactions append identifier-only events through the shared outbox writer. The notification module resolves authoritative recipients, checks current post access, and dispatches private in-app and optional email effects. [Notification ADR](adr/0018-notifications-outbox.md)
 
+Creator Analytics uses read-only reports over billing, catalog and engagement data. It shares the billing entitlement predicate for current recurring metrics and derives the profile from the authenticated Creator Studio owner. Ordinary requests have no provider or notification side effects. [Analytics ADR](adr/0019-creator-analytics.md)
+
 ## HTTP and runtime
 
 `GET /api/health` reports process liveness. PostgreSQL and Mailpit have separate startup probes in Compose. The authentication module owns the Spring Security filter chain and uses the user module's internal account service rather than its JPA repositories. Known API and security failures use RFC 9457 with stable codes. [OpenAPI](openapi.yaml) · [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)

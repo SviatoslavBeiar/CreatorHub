@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -13,6 +14,7 @@ import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -21,26 +23,7 @@ import java.util.UUID;
 @Service
 public class PaidMembershipEntitlements {
     private static final Duration FRESHNESS = Duration.ofHours(1);
-    private final JdbcClient jdbc;
-    private final StripeConnectSettings identity;
-    private final StripeCheckoutSettings config;
-
-    PaidMembershipEntitlements(JdbcClient jdbc, StripeConnectSettings identity, StripeCheckoutSettings config) {
-        this.jdbc = jdbc;
-        this.identity = identity;
-        this.config = config;
-    }
-
-    /** Returns the original qualifying tier IDs by creator, with no inherited tiers. */
-    @Transactional(readOnly = true)
-    public Map<UUID, Set<UUID>> qualifyingTiers(UUID viewer, Collection<UUID> creatorIds, Instant at) {
-        if (viewer == null || creatorIds.isEmpty() || !config.enabled() || !identity.enabled()
-                || !"sandbox".equals(identity.mode())) {
-            return Map.of();
-        }
-        var tiers = new HashMap<UUID, Set<UUID>>();
-        jdbc.sql("""
-                SELECT DISTINCT c.creator_id, c.tier_id
+    private static final String QUALIFYING_FROM = """
                 FROM checkout_sessions c
                 JOIN users u ON u.id = c.subscriber_user_id
                 JOIN stripe_subscriptions s ON s.checkout_id = c.id AND s.environment = c.environment
@@ -74,7 +57,7 @@ public class PaidMembershipEntitlements {
                     ) facts
                 ) payment ON payment.payment_count = 1 AND payment.amount_minor = c.amount_minor AND payment.currency = c.currency
                     AND payment.stripe_transfer_id IS NOT NULL
-                WHERE c.subscriber_user_id = :viewer AND c.creator_id IN (:creators)
+                WHERE %s
                   AND c.environment = 'sandbox' AND c.platform_account_id = :platform
                   AND (u.status = 'ACTIVE' OR u.status = 'SUSPENDED' AND u.suspended_until <= :at)
                   AND c.status = 'PAYMENT_CONFIRMED' AND c.purchase_released_at IS NULL
@@ -99,14 +82,75 @@ public class PaidMembershipEntitlements {
                       AND e.status IN ('RECEIVED','FAILED','DEFERRED') AND e.event_type IN
                           ('charge.refunded','charge.dispute.created','charge.dispute.updated','charge.dispute.closed','transfer.reversed')
                   )
-                """).param("viewer", viewer).param("creators", Set.copyOf(creatorIds)).param("platform", identity.platformAccountId())
-                .param("at", OffsetDateTime.ofInstant(at, ZoneOffset.UTC))
-                .param("freshAfter", OffsetDateTime.ofInstant(at.minus(FRESHNESS), ZoneOffset.UTC))
+                """;
+    private final JdbcClient jdbc;
+    private final StripeConnectSettings identity;
+    private final StripeCheckoutSettings config;
+
+    PaidMembershipEntitlements(JdbcClient jdbc, StripeConnectSettings identity, StripeCheckoutSettings config) {
+        this.jdbc = jdbc;
+        this.identity = identity;
+        this.config = config;
+    }
+
+    /** Returns the original qualifying tier IDs by creator, with no inherited tiers. */
+    @Transactional(readOnly = true)
+    public Map<UUID, Set<UUID>> qualifyingTiers(UUID viewer, Collection<UUID> creatorIds, Instant at) {
+        if (viewer == null || creatorIds.isEmpty() || !currentCoverageAvailable()) {
+            return Map.of();
+        }
+        var tiers = new HashMap<UUID, Set<UUID>>();
+        scope(jdbc.sql("SELECT DISTINCT c.creator_id, c.tier_id \n" +
+                QUALIFYING_FROM.formatted("c.subscriber_user_id = :viewer AND c.creator_id IN (:creators)")), at)
+                .param("viewer", viewer).param("creators", Set.copyOf(creatorIds))
                 .query((row, ignored) -> new CreatorTier(row.getObject("creator_id", UUID.class), row.getObject("tier_id", UUID.class)))
                 .list().forEach(pair -> tiers.computeIfAbsent(pair.creator(), ignored -> new HashSet<>()).add(pair.tier()));
         tiers.replaceAll((creator, qualifying) -> Set.copyOf(qualifying));
         return Map.copyOf(tiers);
     }
+
+    /** Aggregated creator-owned cohort. No subscriber identities cross this boundary. */
+    @Transactional(readOnly = true)
+    public List<CreatorCoverage> creatorCoverage(UUID creator, Instant at) {
+        if (!currentCoverageAvailable()) return List.of();
+        return scope(jdbc.sql("""
+                WITH qualifying AS (
+                    SELECT DISTINCT s.id AS subscription_id, c.creator_id, c.tier_id, c.subscriber_user_id,
+                        c.billing_interval, c.currency, c.amount_minor,
+                        (s.cancel_at_period_end OR s.cancel_at IS NOT NULL) AS scheduled
+                """ + QUALIFYING_FROM.formatted("c.creator_id = :creator") + """
+                )
+                SELECT q.tier_id, q.currency, count(*) AS active,
+                    count(*) FILTER (WHERE q.billing_interval = 'MONTHLY') AS monthly,
+                    count(*) FILTER (WHERE q.billing_interval = 'YEARLY') AS yearly,
+                    count(*) FILTER (WHERE q.scheduled) AS scheduled,
+                    count(*) FILTER (WHERE f.follower_user_id IS NOT NULL) AS paid_followers,
+                    sum(q.amount_minor::numeric * CASE WHEN q.billing_interval = 'MONTHLY' THEN 12 ELSE 1 END) AS annual
+                FROM qualifying q LEFT JOIN creator_follows f
+                    ON f.creator_id = q.creator_id AND f.follower_user_id = q.subscriber_user_id
+                GROUP BY q.tier_id, q.currency
+                """), at).param("creator", creator)
+                .query((row, ignored) -> new CreatorCoverage(row.getObject("tier_id", UUID.class), row.getString("currency"),
+                        row.getLong("active"), row.getLong("monthly"), row.getLong("yearly"), row.getLong("scheduled"),
+                        row.getLong("paid_followers"), row.getBigDecimal("annual").toBigIntegerExact())).list();
+    }
+
+    public boolean currentCoverageAvailable() {
+        return config.enabled() && identity.enabled() && "sandbox".equals(identity.mode());
+    }
+
+    public Instant freshnessCutoff(Instant at) {
+        return at.minus(FRESHNESS);
+    }
+
+    private JdbcClient.StatementSpec scope(JdbcClient.StatementSpec query, Instant at) {
+        return query.param("platform", identity.platformAccountId())
+                .param("at", OffsetDateTime.ofInstant(at, ZoneOffset.UTC))
+                .param("freshAfter", OffsetDateTime.ofInstant(freshnessCutoff(at), ZoneOffset.UTC));
+    }
+
+    public record CreatorCoverage(UUID tierId, String currency, long active, long monthly, long yearly,
+                                  long scheduledCancellations, long paidFollowers, BigInteger annualMinor) { }
 
     private record CreatorTier(UUID creator, UUID tier) { }
 }

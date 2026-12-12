@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CreatorHub API
-  version: 0.14.0
+  version: 0.15.0
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin
@@ -872,6 +872,50 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/creators/me/analytics/overview:
+    parameters: &analytics_parameters
+      - {name: days, in: query, description: Preset inclusive of today, schema: {type: integer, enum: [7, 30, 90], default: 30}}
+      - {name: start, in: query, description: Custom start date inclusive. Use with end instead of days., schema: {type: string, format: date}}
+      - {name: end, in: query, description: Custom end date inclusive. Maximum custom duration is 366 days., schema: {type: string, format: date}}
+      - {name: timezone, in: query, description: IANA timezone for calendar boundaries, schema: {type: string, default: UTC}}
+      - {name: currency, in: query, description: Optional filter for financial projections, schema: {type: string, enum: [PLN, USD, EUR, GBP]}}
+    get:
+      operationId: getCreatorAnalytics
+      summary: Read the authenticated creator's private analytics
+      description: Requires eligible creator ownership. Uses local billing and engagement evidence. The response is private and not cacheable.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: A consistent period report and current snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatorAnalytics' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/creators/me/analytics/export:
+    parameters: *analytics_parameters
+    get:
+      operationId: exportCreatorAnalytics
+      summary: Download the authenticated creator's analytics as CSV
+      description: Uses the same creator scope, time boundaries and separate currency groups as the overview.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: report, in: query, schema: {type: string, enum: [revenue, tiers, content], default: revenue}}
+      responses:
+        '200':
+          description: Bounded UTF-8 CSV attachment.
+          headers:
+            Content-Disposition: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            text/csv:
+              schema: {type: string}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/creators/me/publish:
     post:
       summary: Publish an eligible draft or withdrawn page
@@ -3338,6 +3382,135 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
   schemas:
+    CreatorAnalytics:
+      type: object
+      required: [generatedAt, range, currencies, financialHistoryStatus, revenue, members, audience, tiers, tiersTruncated, content, activity]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        range:
+          type: object
+          required: [start, endExclusive, startDate, endDate, timezone, bucketDays]
+          properties:
+            start: {type: string, format: date-time}
+            endExclusive: {type: string, format: date-time}
+            startDate: {type: string, format: date}
+            endDate: {type: string, format: date}
+            timezone: {type: string}
+            bucketDays: {type: integer, enum: [1, 7, 30]}
+        currencies:
+          type: array
+          items: &analytics_currency {type: string, enum: [PLN, USD, EUR, GBP]}
+        financialHistoryStatus: &analytics_status {type: string, enum: [CURRENT, PARTIAL, UNAVAILABLE]}
+        revenue:
+          type: array
+          items:
+            type: object
+            required: [currency, grossMinor, platformFeesMinor, afterPlatformFeesMinor, payments, renewals, series, recurring]
+            properties:
+              currency: *analytics_currency
+              grossMinor: &analytics_money {type: string, pattern: '^[0-9]+$', description: Exact amount in minor units}
+              platformFeesMinor: &analytics_nullable_money {type: [string, 'null'], pattern: '^[0-9]+$', description: Exact amount in minor units or unavailable}
+              afterPlatformFeesMinor: *analytics_nullable_money
+              payments: &analytics_count {type: integer, format: int64, minimum: 0}
+              renewals: *analytics_count
+              series:
+                type: array
+                items:
+                  type: object
+                  required: [date, grossMinor, payments, newPaidMembers]
+                  properties:
+                    date: {type: string, format: date}
+                    grossMinor: *analytics_money
+                    payments: *analytics_count
+                    newPaidMembers: *analytics_count
+              recurring:
+                type: object
+                required: [activeMembers, mrrMinor, arrMinor, arpuMinor]
+                properties:
+                  activeMembers: *analytics_count
+                  mrrMinor: *analytics_nullable_money
+                  arrMinor: *analytics_nullable_money
+                  arpuMinor: *analytics_nullable_money
+        members:
+          type: object
+          required: [active, monthly, yearly, scheduledCancellations, expiredAccess, paymentProblems, newPaidMembers, endedMemberships, snapshotStatus, churnPercent, oldestLifecycleObservationAt]
+          properties:
+            active: *analytics_count
+            monthly: *analytics_count
+            yearly: *analytics_count
+            scheduledCancellations: *analytics_count
+            expiredAccess: *analytics_count
+            paymentProblems: *analytics_count
+            newPaidMembers: *analytics_count
+            endedMemberships: *analytics_count
+            snapshotStatus: *analytics_status
+            churnPercent: {type: [string, 'null'], description: Unavailable without immutable historical cohorts}
+            oldestLifecycleObservationAt: {type: [string, 'null'], format: date-time}
+        audience:
+          type: object
+          required: [followers, newSurvivingFollows, paidFollowers, uniqueCurrentAudience]
+          properties:
+            followers: *analytics_count
+            newSurvivingFollows: *analytics_count
+            paidFollowers: *analytics_count
+            uniqueCurrentAudience: *analytics_count
+        tiers:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [id, name, status, activeMembers, monthlyMembers, yearlyMembers, revenue]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              status: {type: string}
+              activeMembers: *analytics_count
+              monthlyMembers: *analytics_count
+              yearlyMembers: *analytics_count
+              revenue:
+                type: array
+                items:
+                  type: object
+                  required: [currency, grossMinor, payments, mrrMinor]
+                  properties:
+                    currency: *analytics_currency
+                    grossMinor: *analytics_money
+                    payments: *analytics_count
+                    mrrMinor: *analytics_nullable_money
+        tiersTruncated: {type: boolean, description: More than 200 tiers exist. Creator-wide revenue totals still cover all tiers.}
+        content:
+          type: object
+          required: [publishedPosts, draftPosts, likes, undatedLikes, comments, replies, topPosts]
+          properties:
+            publishedPosts: *analytics_count
+            draftPosts: *analytics_count
+            likes: *analytics_count
+            undatedLikes: *analytics_count
+            comments: *analytics_count
+            replies: *analytics_count
+            topPosts:
+              type: array
+              items:
+                type: object
+                required: [id, title, status, likes, undatedLikes, comments, replies]
+                properties:
+                  id: {type: string, format: uuid}
+                  title: {type: string}
+                  status: {type: string}
+                  likes: *analytics_count
+                  undatedLikes: *analytics_count
+                  comments: *analytics_count
+                  replies: *analytics_count
+        activity:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [kind, occurredAt, label]
+            properties:
+              kind: {type: string}
+              occurredAt: {type: string, format: date-time}
+              label: {type: [string, 'null']}
     NotificationCategory:
       type: string
       enum: [COMMUNITY, CONTENT, MEMBERSHIP, BILLING, ACCOUNT]

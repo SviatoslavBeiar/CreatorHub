@@ -169,6 +169,13 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <CreatorStudioPage /> },
               { path: 'profile', element: <CreatorStudioProfilePage /> },
+              {
+                path: 'analytics',
+                lazy: async () => ({
+                  Component: (await import('@/pages/creator-analytics-page'))
+                    .CreatorAnalyticsPage,
+                }),
+              },
               { path: 'preview', element: <CreatorStudioPreviewPage /> },
               {
                 path: 'media',
