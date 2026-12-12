@@ -59,9 +59,7 @@ export function NotificationBell() {
         aria-describedby={`${id}-unread`}
         onClick={() => setOpenAt(open ? undefined : key)}
       >
-        <span className="notification-bell-icon" aria-hidden="true">
-          🔔
-        </span>
+        <span className="notification-bell-icon" aria-hidden="true" />
         {unread > 0 && (
           <span className="notification-badge" aria-hidden="true">
             {unread > 99 ? '99+' : unread}

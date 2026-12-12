@@ -10,6 +10,7 @@ const origin = 'http://127.0.0.1:3300';
 const controls = 'http://127.0.0.1:8489';
 const controlToken = process.env.CREATORHUB_E2E_STRIPE_CONTROL_TOKEN;
 const signingSecret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+const checkoutEnabled = process.env.STRIPE_CHECKOUT_ENABLED === 'true';
 
 async function write(request, path, bearer, data) {
   const csrf = await request.get(`${api}/auth/csrf`);
@@ -146,7 +147,10 @@ test('real Studio ownership, onboarding, status reconciliation and signed Connec
     let update = page.waitForResponse((response) =>
       new URL(response.url()).pathname === `${monetization}/refresh` && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
-    expect(await (await update).json()).toMatchObject({ paymentReady: true, payoutReady: false, checkoutAvailable: false });
+    const status = await (await update).json();
+    expect(status).toMatchObject({ paymentReady: true, payoutReady: false });
+    expect(status.checkoutEnabled).toBe(checkoutEnabled);
+    expect(status.checkoutAvailable).toBe(checkoutEnabled);
 
     await providerState(request, firstAccount, 'ready');
     const eventId = `evt_${randomUUID().replaceAll('-', '')}`;
@@ -163,13 +167,21 @@ test('real Studio ownership, onboarding, status reconciliation and signed Connec
     await expect(page.getByText('Ready for future billing', { exact: true })).toBeVisible();
     await expect(page.getByText('Stripe account status updated.', { exact: true })).toBeVisible();
     expect(returnRefreshes).toHaveLength(0);
-    await expect(page.getByText('Membership checkout is unavailable.', { exact: false })).toBeVisible();
+    const checkoutMessage = checkoutEnabled
+      ? 'Ready to accept Sandbox membership purchases.'
+      : 'Membership checkout is unavailable.';
+    await expect(page.getByText(checkoutMessage, { exact: true })).toBeVisible();
 
     const secondIdentity = await verifiedAccount(second, request, 'Stripe Creator Two');
-    const secondBearer = await signIn(second, secondIdentity);
-    await onboard(request, secondIdentity, secondBearer);
+    const secondInitialBearer = await signIn(second, secondIdentity);
+    await onboard(request, secondIdentity, secondInitialBearer);
+    const refreshed = second.waitForResponse((response) =>
+      new URL(response.url()).pathname === `${api}/auth/refresh` && response.request().method() === 'POST');
     await second.goto(studio);
     await expect(second.getByText('Not connected', { exact: true })).toBeVisible();
+    const refresh = await refreshed;
+    expect(refresh.status()).toBe(200);
+    const secondBearer = (await refresh.json()).accessToken;
     await expect(second.locator('html')).toHaveAttribute('data-theme', 'dark');
     expect(await second.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     expect((await write(request, `${monetization}/onboarding-link`, secondBearer, {

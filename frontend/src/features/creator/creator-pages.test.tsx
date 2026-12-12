@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -114,6 +120,51 @@ describe('creator routes', () => {
         .getByRole('link', { name: 'Sign in to follow' })
         .getAttribute('href'),
     ).toBe('/login');
+  });
+
+  it('links the storefront navigation to visible sections', async () => {
+    boot('/c/creator-fixture', null, (url) => {
+      if (url.pathname.endsWith('/tiers')) return Response.json({ tiers: [] });
+      if (url.pathname.endsWith('/posts')) {
+        return Response.json({ items: [], page: 0, size: 12, total: 0 });
+      }
+      return Response.json({ ...page, following: false, followerCount: 0 });
+    });
+    const navigation = await screen.findByRole('navigation', {
+      name: 'Creator page sections',
+    });
+    for (const [label, target] of [
+      ['About', 'creator-about-section'],
+      ['Membership tiers', 'creator-memberships'],
+      ['Recent posts', 'creator-recent-posts'],
+    ] as const) {
+      expect(
+        within(navigation)
+          .getByRole('link', { name: label })
+          .getAttribute('href'),
+      ).toBe(`#${target}`);
+      expect(document.getElementById(target)).not.toBeNull();
+    }
+  });
+
+  it('offers to clear an empty discovery search', async () => {
+    boot('/discover/creators?q=unknown', null, (url) => {
+      if (url.pathname.endsWith('/categories')) return Response.json([]);
+      const items = url.searchParams.has('q')
+        ? []
+        : [{ ...page, followerCount: 0 }];
+      return Response.json({ items, page: 0, size: 12, total: items.length });
+    });
+    await screen.findByRole('heading', {
+      name: 'No creators match these filters.',
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Clear filters' }));
+    await screen.findByRole('heading', { name: 'Creator Fixture' });
+    expect(
+      screen.getByRole<HTMLInputElement>('searchbox', {
+        name: 'Search creators',
+      }).value,
+    ).toBe('');
   });
 
   it('toggles following using a bearer token and CSRF header', async () => {

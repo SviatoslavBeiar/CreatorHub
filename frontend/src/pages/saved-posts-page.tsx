@@ -12,6 +12,7 @@ import {
 import { PostAuthor, PostDate } from '@/features/post/post-cards';
 import { audienceLabels } from '@/features/post/post-model';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
+import '@/styles/public-experience.css';
 
 function SavedCard({ item }: { item: Bookmark }) {
   const { post } = item;
@@ -23,11 +24,13 @@ function SavedCard({ item }: { item: Bookmark }) {
           <PostAuthor creator={post.creator} />
           <div className="post-meta">
             <span className="badge">{audienceLabels[post.audience]}</span>
-            {!post.fullAccess && <span className="badge">Locked</span>}
+            {!post.fullAccess && (
+              <span className="badge post-access-label">Locked</span>
+            )}
           </div>
           <h2>
             <Link
-              className="text-link"
+              className="post-title-link"
               to={`/c/${encodeURIComponent(post.creator.slug)}/posts/${encodeURIComponent(post.slug)}`}
             >
               {post.title}
@@ -79,9 +82,10 @@ export function SavedPostsPage() {
     setParams(next > 0 ? { page: String(next) } : {});
   }
   return (
-    <div className="page-stack profile-page">
+    <div className="page-stack profile-page member-feed saved-posts">
       <header className="page-heading">
         <h1>Saved posts</h1>
+        <p>Revisit posts you’ve bookmarked. Only you can see this list.</p>
       </header>
       <ProfileQueryData
         query={query}
@@ -97,10 +101,10 @@ export function SavedPostsPage() {
                 ))}
               </div>
             ) : result.total === 0 ? (
-              <section className="surface">
+              <section className="creator-results-empty">
                 <h2>No saved posts yet</h2>
                 <p>Save a post to find it here later.</p>
-                <Link className="text-link" to="/discover/creators">
+                <Link className="button button-outline" to="/discover/creators">
                   Discover creators
                 </Link>
               </section>

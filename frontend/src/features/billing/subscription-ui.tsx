@@ -10,6 +10,7 @@ import {
   membershipLabel,
   membershipNeedsPayment,
 } from './billing-display';
+import '@/styles/public-experience.css';
 
 const dates = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -45,7 +46,7 @@ export function MembershipSummary({ membership }: { membership: Membership }) {
   const failure = membershipNeedsPayment(membership);
   return (
     <article
-      className="surface"
+      className="surface member-subscription-card"
       aria-label={`${membership.tierName} at ${membership.creatorName}`}
     >
       <header className="page-heading">
@@ -57,15 +58,20 @@ export function MembershipSummary({ membership }: { membership: Membership }) {
       <MembershipTerms membership={membership} />
       <MembershipSyncNotice membership={membership} />
       {failure && (
-        <p className="muted">
+        <p className="purchase-unavailable">
           Payment recovery available. Open this membership to review billing.
         </p>
       )}
       <div className="button-row">
-        <Link to={`/settings/memberships/${membership.id}`}>
+        <Link
+          className="button button-outline"
+          to={`/settings/memberships/${membership.id}`}
+        >
           Manage membership
         </Link>
-        <Link to={`/c/${membership.creatorSlug}`}>View creator</Link>
+        <Link className="text-link" to={`/c/${membership.creatorSlug}`}>
+          View creator
+        </Link>
       </div>
     </article>
   );

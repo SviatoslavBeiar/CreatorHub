@@ -243,9 +243,22 @@ it('navigates through Creator Studio and shows separate currency metrics and acc
   const link = within(nav).getByRole('link', { name: 'Analytics' });
   expect(link.getAttribute('href')).toBe('/studio/analytics');
   fireEvent.click(link);
+  await vi.dynamicImportSettled();
   await screen.findByRole('heading', { name: 'Creator analytics' });
   expect(router.state.location.pathname).toBe('/studio/analytics');
+  expect(
+    within(nav)
+      .getByRole('link', { name: 'Analytics' })
+      .getAttribute('aria-current'),
+  ).toBe('page');
   const pln = await screen.findByRole('region', { name: 'PLN revenue' });
+  const sections = screen.getByRole('navigation', {
+    name: 'Analytics sections',
+  });
+  for (const section of within(sections).getAllByRole('link')) {
+    const target = section.getAttribute('href')?.slice(1) ?? '';
+    expect(document.getElementById(target)?.tagName).toBe('H2');
+  }
   expect(
     within(pln).getByText(money('44000', 'PLN').replace(/\s/gu, ' ')),
   ).toBeTruthy();

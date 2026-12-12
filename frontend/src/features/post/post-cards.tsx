@@ -64,9 +64,11 @@ export function PostTags({
 export function PostCards({
   posts,
   showCreators = false,
+  heading: Heading = 'h2',
 }: {
   posts: PublicPost[];
   showCreators?: boolean;
+  heading?: 'h2' | 'h3';
 }) {
   const engagement = useEngagement(posts.map((post) => post.id));
   const status = new Map(
@@ -85,14 +87,14 @@ export function PostCards({
               <PostDate value={post.publishedAt} />
               <span className="badge">{audienceLabels[post.audience]}</span>
               {post.access === 'LOCKED' && (
-                <span className="badge">Locked</span>
+                <span className="badge post-access-label">Locked</span>
               )}
             </div>
-            <h3>
-              <Link className="text-link" to={path}>
+            <Heading>
+              <Link className="post-title-link" to={path}>
                 {post.title}
               </Link>
-            </h3>
+            </Heading>
             {post.teaser && <p className="post-teaser">{post.teaser}</p>}
             <PostTags tags={post.tags} creatorSlug={post.creator.slug} />
             <PostEngagementBar
@@ -128,9 +130,11 @@ export function RecentCreatorPosts({ slug }: { slug: string }) {
       >
         {({ items }) =>
           items.length ? (
-            <PostCards posts={items.slice(0, 3)} />
+            <PostCards posts={items.slice(0, 3)} heading="h3" />
           ) : (
-            <p className="surface">No posts have been published yet.</p>
+            <p className="creator-results-empty">
+              No posts have been published yet.
+            </p>
           )
         }
       </ProfileQueryData>

@@ -140,7 +140,10 @@ function CreatorEditor({
   }
 
   return (
-    <section className="surface" aria-label="Creator page details">
+    <section
+      className="surface creator-editor-form"
+      aria-label="Creator page details"
+    >
       <h2>Page details</h2>
       <form
         className="profile-form"

@@ -201,15 +201,13 @@ export function CreatorCard({
 }) {
   return (
     <article className="surface creator-card">
-      {creator.coverUrl && (
-        <ProfileImageView
-          url={creator.coverUrl}
-          name={creator.displayName}
-          purpose="cover"
-          context="Creator"
-          decorative
-        />
-      )}
+      <ProfileImageView
+        url={creator.coverUrl}
+        name={creator.displayName}
+        purpose="cover"
+        context="Creator"
+        decorative
+      />
       <div className="creator-card-body">
         <Link
           className="creator-card-link"
@@ -240,12 +238,14 @@ export function CreatorCard({
 export function CreatorPresentation({
   creator,
   actions,
+  navigation,
 }: {
   creator: CreatorSummary & {
     about?: string;
     socialLinks: Parameters<typeof SocialLinks>[0]['links'];
   };
   actions?: ReactNode;
+  navigation?: ReactNode;
 }) {
   return (
     <>
@@ -276,13 +276,17 @@ export function CreatorPresentation({
           <FollowerCount count={creator.followerCount} />
         </div>
       </section>
-      <section className="surface">
+      {navigation}
+      <section
+        className="surface creator-about"
+        id={navigation ? 'creator-about-section' : undefined}
+      >
         <h2>About</h2>
         <p className={creator.about ? 'profile-bio' : 'muted'}>
           {creator.about || 'No description yet.'}
         </p>
       </section>
-      <section className="surface">
+      <section className="surface creator-links">
         <h2>Links</h2>
         <SocialLinks links={creator.socialLinks} />
       </section>

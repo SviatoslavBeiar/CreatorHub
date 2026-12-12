@@ -26,6 +26,7 @@ import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { billingReason } from '@/features/billing/billing-display';
 import { Pagination } from '@/features/billing/subscription-ui';
 import { postReadKey } from '@/features/post/post-queries';
+import '@/styles/public-experience.css';
 
 const dates = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -53,7 +54,7 @@ function BillingTerms({
   amountLabel?: string;
 }) {
   return (
-    <dl className="profile-details">
+    <dl className="profile-details billing-terms">
       <div>
         <dt>Creator</dt>
         <dd>{checkout.creatorName}</dd>
@@ -139,16 +140,21 @@ function CheckoutPanel({
   }
 
   return (
-    <section className="surface" aria-label="Checkout status">
+    <section className="surface checkout-panel" aria-label="Checkout status">
       <header className="page-heading">
-        <h2>{statusLabel[checkout.status]}</h2>
-        <p className="muted">Stripe Sandbox</p>
+        <p className="billing-provider">Stripe Sandbox</p>
+        <h2 aria-live="polite">{statusLabel[checkout.status]}</h2>
       </header>
       {checkout.status === 'PAYMENT_CONFIRMED' ? (
         <FeedbackMessage>
           Your initial Sandbox payment is verified. CreatorHub checks your paid
           coverage when you open a premium post.
         </FeedbackMessage>
+      ) : checkout.status === 'EXPIRED' || checkout.status === 'FAILED' ? (
+        <p>
+          This checkout can’t be resumed. Return to the creator page to see
+          current membership offers.
+        </p>
       ) : !terminal ? (
         <p>
           {cancelled && checkout.status === 'OPEN'
@@ -157,6 +163,11 @@ function CheckoutPanel({
         </p>
       ) : null}
       <BillingTerms checkout={checkout} />
+      {action.busy && (
+        <p className="muted" role="status">
+          Contacting Stripe…
+        </p>
+      )}
       {error && <FeedbackMessage error>{error}</FeedbackMessage>}
       {action.coolingDown && (
         <FeedbackMessage>
@@ -199,13 +210,17 @@ function CheckoutPanel({
             </Button>
           </>
         )}
-        <Link to={`/c/${checkout.creatorSlug}`}>Back to creator</Link>
+        <Link className="text-link" to={`/c/${checkout.creatorSlug}`}>
+          Back to creator
+        </Link>
         {checkout.status === 'PAYMENT_CONFIRMED' && (
-          <Link to={`/c/${checkout.creatorSlug}/posts`}>
+          <Link className="text-link" to={`/c/${checkout.creatorSlug}/posts`}>
             Browse creator posts
           </Link>
         )}
-        <Link to="/settings/payments">Payment history</Link>
+        <Link className="text-link" to="/settings/payments">
+          Payment history
+        </Link>
       </div>
       {expiring && (
         <ConfirmationDialog
@@ -241,7 +256,7 @@ function CheckoutPage({ cancelled = false }: { cancelled?: boolean }) {
   const [params] = useSearchParams();
   const id = params.get('checkoutId');
   return (
-    <div className="page-stack">
+    <div className="page-stack billing-workspace">
       <header className="page-heading">
         <h1>{cancelled ? 'Left Stripe Checkout' : 'Stripe Checkout return'}</h1>
       </header>
@@ -252,7 +267,9 @@ function CheckoutPage({ cancelled = false }: { cancelled?: boolean }) {
           <FeedbackMessage error>
             This checkout reference is unavailable.
           </FeedbackMessage>
-          <Link to="/settings/payments">Payment history</Link>
+          <Link className="text-link" to="/settings/payments">
+            Payment history
+          </Link>
         </section>
       )}
     </div>
@@ -271,11 +288,16 @@ export function PaymentsPage() {
   const [page, setPage] = useState(0);
   const history = usePurchaseHistory(page);
   return (
-    <div className="page-stack">
+    <div className="page-stack billing-workspace">
       <header className="page-heading">
         <h1>Payment history</h1>
         <p>Verified initial payments and renewals from Stripe Sandbox.</p>
-        <Link to="/settings/memberships">My memberships</Link>
+        <Link
+          className="button button-outline justify-self-start"
+          to="/settings/memberships"
+        >
+          My memberships
+        </Link>
       </header>
       <ProfileQueryData
         query={history}
@@ -287,18 +309,26 @@ export function PaymentsPage() {
             {items.length > 0 ? (
               <div className="membership-cards">
                 {items.map((entry) => (
-                  <article key={entry.id} className="surface">
-                    <h2>{entry.tierName}</h2>
-                    <p className="badge">{statusLabel[entry.status]}</p>
+                  <article
+                    key={entry.id}
+                    className="surface billing-history-card"
+                  >
+                    <header>
+                      <h2>{entry.tierName}</h2>
+                      <p className="badge">{statusLabel[entry.status]}</p>
+                    </header>
                     <BillingTerms
                       checkout={entry}
                       amountLabel={billingReason(
                         entry.billingReason ?? 'subscription_create',
                       )}
                     />
-                    <Link to={`/c/${entry.creatorSlug}`}>View creator</Link>
+                    <Link className="text-link" to={`/c/${entry.creatorSlug}`}>
+                      View creator
+                    </Link>
                     {entry.membershipId && (
                       <Link
+                        className="text-link"
                         to={`/settings/memberships/${entry.membershipId}#membership-invoices`}
                       >
                         View membership invoices
@@ -306,6 +336,7 @@ export function PaymentsPage() {
                     )}
                     {entry.checkoutId && (
                       <Link
+                        className="text-link"
                         to={`/checkout/success?checkoutId=${entry.checkoutId}`}
                       >
                         View checkout status
@@ -315,8 +346,9 @@ export function PaymentsPage() {
                 ))}
               </div>
             ) : (
-              <section className="surface">
-                <p>No confirmed Sandbox payments yet.</p>
+              <section className="creator-results-empty">
+                <h2>No confirmed Sandbox payments yet.</h2>
+                <p>Verified initial payments and renewals will appear here.</p>
               </section>
             )}
             <Pagination

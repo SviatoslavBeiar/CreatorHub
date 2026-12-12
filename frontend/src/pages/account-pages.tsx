@@ -29,10 +29,15 @@ export function DashboardPage() {
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   return (
-    <div className="page-stack">
-      <header className="page-heading">
-        <h1>Welcome, {user.displayName}</h1>
-        <p>@{user.username}</p>
+    <div className="page-stack member-dashboard">
+      <header className="page-heading page-actions">
+        <div>
+          <h1>Welcome, {user.displayName}</h1>
+          <p>@{user.username}</p>
+        </div>
+        <Link className="button button-primary" to="/feed">
+          Open following feed
+        </Link>
       </header>
       <section className="surface" aria-labelledby="account-details">
         <div className="profile-header">
@@ -70,26 +75,31 @@ export function DashboardPage() {
           </div>
         </dl>
       </section>
-      <section className="surface">
-        <h2>Manage access</h2>
-        <p className="muted">
-          Update your password and review where you’re signed in.
-        </p>
-        <div className="button-row">
-          <Link className="button button-outline" to="/settings/security">
-            Security settings
+      <div className="dashboard-shortcuts">
+        <section className="surface">
+          <h2>Manage access</h2>
+          <p className="muted">
+            Update your password and review where you’re signed in.
+          </p>
+          <div className="button-row">
+            <Link className="button button-outline" to="/settings/security">
+              Security settings
+            </Link>
+            <Link className="button button-outline" to="/settings/sessions">
+              Active sessions
+            </Link>
+          </div>
+        </section>
+        <section className="surface" aria-labelledby="dashboard-memberships">
+          <h2 id="dashboard-memberships">Memberships</h2>
+          <p className="muted">
+            See your memberships, renewal details, and billing history.
+          </p>
+          <Link className="button button-outline" to="/settings/memberships">
+            My memberships
           </Link>
-          <Link className="button button-outline" to="/settings/sessions">
-            Active sessions
-          </Link>
-        </div>
-      </section>
-      <section className="surface" aria-labelledby="dashboard-memberships">
-        <h2 id="dashboard-memberships">Memberships</h2>
-        <Link className="button button-outline" to="/settings/memberships">
-          My memberships
-        </Link>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation } from 'react-router';
 
 import { useAuth } from '@/features/auth/auth-context';
 import { messageFor } from '@/features/auth/auth-fields';
@@ -11,12 +11,47 @@ import { Button } from './button';
 import { FeedbackMessage } from './feedback-message';
 import { Wordmark } from './public-layout';
 import { ThemeToggle } from './theme-toggle';
+import { AppNavigation } from './app-navigation';
 
 export function AppLayout({ user }: { user: Account }) {
   const { state, store } = useAuth();
-  const [menu, setMenu] = useState(false);
+  const { key } = useLocation();
+  const [menuAt, setMenuAt] = useState<string>();
+  const menu = menuAt === key;
+  const accountControl = useRef<HTMLDivElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const navigation = useRef<HTMLDialogElement>(null);
+  const [navigationOpen, setNavigationOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const navigationAccess = {
+    creator: user.roles.includes('CREATOR'),
+    admin: canAccessWorkspace(state, 'admin'),
+    moderator: canAccessWorkspace(state, 'moderation'),
+  };
+
+  useEffect(() => {
+    if (!menu) return;
+    function dismiss(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !accountControl.current?.contains(event.target)
+      )
+        setMenuAt(undefined);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [menu]);
+
+  useEffect(() => {
+    if (!navigationOpen) return;
+    const mobile = window.matchMedia('(max-width: 48rem)');
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (!event.matches) navigation.current?.close();
+    }
+    mobile.addEventListener('change', closeOnDesktop);
+    return () => mobile.removeEventListener('change', closeOnDesktop);
+  }, [navigationOpen]);
 
   async function signOut() {
     setError('');
@@ -36,22 +71,42 @@ export function AppLayout({ user }: { user: Account }) {
         Skip to content
       </a>
       <header className="app-topbar">
-        <Wordmark />
+        <div className="app-identity">
+          <Button
+            className="button-quiet workspace-nav-toggle"
+            aria-label="Navigation"
+            aria-haspopup="dialog"
+            aria-expanded={navigationOpen}
+            aria-controls="workspace-navigation"
+            onClick={() => {
+              navigation.current?.showModal();
+              setNavigationOpen(true);
+            }}
+          >
+            <span className="workspace-menu-symbol" aria-hidden="true" />
+          </Button>
+          <Wordmark />
+        </div>
         <div className="topbar-actions">
           <ThemeToggle />
           <NotificationBell />
           <div
             className="account-control"
+            ref={accountControl}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && menu) setMenu(false);
+              if (event.key === 'Escape' && menu) {
+                setMenuAt(undefined);
+                accountButton.current?.focus();
+              }
             }}
           >
             <Button
               className="button-quiet account-button"
+              ref={accountButton}
               aria-label="Account menu"
               aria-expanded={menu}
-              aria-controls="account-actions"
-              onClick={() => setMenu((open) => !open)}
+              aria-controls={menu ? 'account-actions' : undefined}
+              onClick={() => setMenuAt(menu ? undefined : key)}
             >
               <ProfileImageView
                 url={user.avatarUrl}
@@ -67,18 +122,10 @@ export function AppLayout({ user }: { user: Account }) {
                   {user.displayName}
                   <small>@{user.username}</small>
                 </p>
-                <Link to="/profile" onClick={() => setMenu(false)}>
-                  View profile
-                </Link>
-                <Link to="/settings/account" onClick={() => setMenu(false)}>
-                  Account management
-                </Link>
-                <Link to="/settings/security" onClick={() => setMenu(false)}>
-                  Security settings
-                </Link>
-                <Link to="/settings/sessions" onClick={() => setMenu(false)}>
-                  Active sessions
-                </Link>
+                <Link to="/profile">View profile</Link>
+                <Link to="/settings/account">Account management</Link>
+                <Link to="/settings/security">Security settings</Link>
+                <Link to="/settings/sessions">Active sessions</Link>
                 <Button
                   className="button-quiet"
                   onClick={() => void signOut()}
@@ -93,51 +140,31 @@ export function AppLayout({ user }: { user: Account }) {
         </div>
       </header>
       <aside className="app-sidebar">
-        <nav aria-label="Account navigation">
-          <NavLink to="/dashboard">Dashboard</NavLink>
-          <NavLink to="/profile">My profile</NavLink>
-          <NavLink to="/discover">Discover people</NavLink>
-          <NavLink to="/discover/creators">Discover creators</NavLink>
-          <NavLink to="/following">Following</NavLink>
-          <NavLink to="/feed">Following feed</NavLink>
-          <NavLink to="/saved">Saved posts</NavLink>
-          <NavLink to="/notifications">Notifications</NavLink>
-          <NavLink to="/settings/profile">Profile settings</NavLink>
-          <NavLink to="/settings/privacy">Privacy settings</NavLink>
-          <NavLink to="/settings/security">Security settings</NavLink>
-          <NavLink to="/settings/sessions">Active sessions</NavLink>
-          <NavLink to="/settings/notifications">Notification settings</NavLink>
-          <NavLink to="/settings/account">Account management</NavLink>
-          <NavLink to="/settings/payments">Payment history</NavLink>
-          <NavLink to="/settings/memberships">My memberships</NavLink>
-        </nav>
-        <nav aria-label="Creator navigation">
-          {user.roles.includes('CREATOR') ? (
-            <>
-              <NavLink to="/studio" end>
-                Creator Studio
-              </NavLink>
-              <NavLink to="/studio/preview">My creator page</NavLink>
-            </>
-          ) : (
-            <NavLink to="/become-a-creator">Become a creator</NavLink>
-          )}
-        </nav>
-        {canAccessWorkspace(state, 'admin') && (
-          <nav aria-label="Administration navigation">
-            <NavLink to="/admin" end>
-              Administration
-            </NavLink>
-            <NavLink to="/admin/users">User management</NavLink>
-            <NavLink to="/admin/audit-logs">Audit logs</NavLink>
-          </nav>
-        )}
-        {canAccessWorkspace(state, 'moderation') && (
-          <nav aria-label="Moderation navigation">
-            <NavLink to="/moderation">Account moderation</NavLink>
-          </nav>
-        )}
+        {!navigationOpen && <AppNavigation {...navigationAccess} />}
       </aside>
+      <dialog
+        id="workspace-navigation"
+        className="workspace-drawer"
+        aria-labelledby="workspace-navigation-title"
+        ref={navigation}
+        onClose={() => setNavigationOpen(false)}
+      >
+        <div className="workspace-drawer-heading">
+          <h2 id="workspace-navigation-title">Navigation</h2>
+          <Button
+            className="button-outline"
+            onClick={() => navigation.current?.close()}
+          >
+            Close
+          </Button>
+        </div>
+        {navigationOpen && (
+          <AppNavigation
+            {...navigationAccess}
+            onNavigate={() => navigation.current?.close()}
+          />
+        )}
+      </dialog>
       <main className="app-main" id="main-content">
         <Outlet />
       </main>

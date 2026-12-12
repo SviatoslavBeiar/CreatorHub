@@ -84,7 +84,10 @@ export function NotificationCenterPage() {
       {writes.error && <FeedbackMessage error>{writes.error}</FeedbackMessage>}
       <NotificationQueryState query={query} loading="Loading notifications…">
         {(result) => (
-          <section className="surface" aria-label="Notification timeline">
+          <section
+            className="surface notification-timeline"
+            aria-label="Notification timeline"
+          >
             {result.items.length ? (
               <NotificationList
                 items={result.items}
@@ -92,13 +95,27 @@ export function NotificationCenterPage() {
                 changeRead={(action) => void writes.run(action)}
               />
             ) : (
-              <p className="muted">
-                {unread
-                  ? 'No unread notifications.'
-                  : category
-                    ? 'No notifications in this category.'
-                    : 'You have no notifications yet.'}
-              </p>
+              <div className="notification-empty">
+                <p className="muted">
+                  {unread
+                    ? 'No unread notifications.'
+                    : category
+                      ? 'No notifications in this category.'
+                      : 'You have no notifications yet.'}
+                </p>
+                {(unread || category) && (
+                  <Button
+                    className="button-outline"
+                    onClick={() => {
+                      setUnread(false);
+                      setCategory(undefined);
+                      setPage(0);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
             )}
             <CreatorPagination
               {...result}

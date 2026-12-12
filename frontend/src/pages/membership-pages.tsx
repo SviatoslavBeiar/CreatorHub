@@ -130,6 +130,7 @@ function TierDirectory({ workspace }: { workspace: Workspace }) {
       {workspace.tiers.map((tier, index) => (
         <section
           className="surface membership-tier-row"
+          data-studio-status={tier.status}
           key={tier.id}
           aria-label={tier.name}
         >

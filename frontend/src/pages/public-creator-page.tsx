@@ -13,6 +13,7 @@ import { PublicMembershipSection } from '@/features/membership/membership-ui';
 import { RecentCreatorPosts } from '@/features/post/post-cards';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
+import '@/styles/public-experience.css';
 
 export function PublicCreatorPage() {
   const { slug = '' } = useParams();
@@ -29,7 +30,7 @@ export function PublicCreatorPage() {
     !(own.error instanceof ApiError && own.error.status === 404);
   return (
     <PublicLayout>
-      <div className="container profile-public-area">
+      <div className="container profile-public-area creator-storefront">
         <div className="page-stack profile-page">
           {concealed ? (
             <section className="surface">
@@ -56,6 +57,16 @@ export function PublicCreatorPage() {
                   <>
                     <CreatorPresentation
                       creator={profile}
+                      navigation={
+                        <nav
+                          className="creator-section-nav"
+                          aria-label="Creator page sections"
+                        >
+                          <a href="#creator-about-section">About</a>
+                          <a href="#creator-memberships">Membership tiers</a>
+                          <a href="#creator-recent-posts">Recent posts</a>
+                        </nav>
+                      }
                       actions={
                         state.status !== 'authenticated' ? (
                           <Link className="button button-primary" to="/login">

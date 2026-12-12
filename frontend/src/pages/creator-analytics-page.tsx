@@ -259,7 +259,23 @@ function AnalyticsWorkspace({
         className="surface analytics-section"
         aria-labelledby="analytics-filters"
       >
-        <h2 id="analytics-filters">Report controls</h2>
+        <div className="analytics-report-heading">
+          <h2 id="analytics-filters">Report controls</h2>
+          {query.isSuccess && (
+            <p className="muted analytics-period" role="status">
+              Period {query.data.range.startDate} through{' '}
+              {query.data.range.endDate} ({query.data.range.timezone}).{' '}
+              Generated{' '}
+              <time dateTime={query.data.generatedAt}>
+                {formatInstant(
+                  query.data.generatedAt,
+                  query.data.range.timezone,
+                )}
+              </time>
+              .
+            </p>
+          )}
+        </div>
         <form className="analytics-filter-grid" onSubmit={apply}>
           <label className="analytics-field">
             Date range
@@ -355,32 +371,32 @@ function AnalyticsWorkspace({
         </form>
         {validation && <FeedbackMessage error>{validation}</FeedbackMessage>}
         {query.isSuccess && (
-          <>
-            <p className="muted">
-              Period {query.data.range.startDate} through{' '}
-              {query.data.range.endDate} ({query.data.range.timezone}).{' '}
-              Generated{' '}
-              <time dateTime={query.data.generatedAt}>
-                {formatInstant(
-                  query.data.generatedAt,
-                  query.data.range.timezone,
-                )}
-              </time>
-              .
-            </p>
-            <ExportControls
-              key={JSON.stringify(filter)}
-              filter={filter}
-              viewerId={viewerId}
-            />
-          </>
+          <ExportControls
+            key={JSON.stringify(filter)}
+            filter={filter}
+            viewerId={viewerId}
+          />
         )}
       </section>
       {query.isPending && <ProfileSkeleton label="Loading analytics…" />}
       {query.isError && (
         <FeedbackMessage error>{failureMessage(query.error)}</FeedbackMessage>
       )}
-      {query.isSuccess && <AnalyticsDashboard data={query.data} />}
+      {query.isSuccess && (
+        <>
+          <nav
+            className="analytics-section-links"
+            aria-label="Analytics sections"
+          >
+            <a href="#analytics-revenue">Revenue</a>
+            <a href="#analytics-audience">Audience</a>
+            <a href="#analytics-tiers">Membership tiers</a>
+            <a href="#analytics-content">Content engagement</a>
+            <a href="#analytics-activity">Recent activity</a>
+          </nav>
+          <AnalyticsDashboard data={query.data} />
+        </>
+      )}
     </div>
   );
 }

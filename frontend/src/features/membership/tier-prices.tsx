@@ -298,7 +298,15 @@ export function TierPrices({
                     </td>
                     <td>{formatMoney(row)}</td>
                     <td>{row.versionNumber}</td>
-                    <td>{row.retiredAt ? 'Retired' : 'Current'}</td>
+                    <td>
+                      <span
+                        className={
+                          row.retiredAt ? 'badge badge-neutral' : 'badge'
+                        }
+                      >
+                        {row.retiredAt ? 'Retired' : 'Current'}
+                      </span>
+                    </td>
                     <td>
                       <time dateTime={row.createdAt}>
                         {date.format(new Date(row.createdAt))}

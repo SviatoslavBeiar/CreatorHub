@@ -34,7 +34,12 @@ async function createCreator(page, request, name) {
     rulesVersion: 'creator-guidelines-v1',
   });
   expect(onboard.status()).toBe(201);
-  return { slug, token };
+  const refreshed = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `${auth}/refresh` && response.request().method() === 'POST');
+  await page.reload();
+  const session = await refreshed;
+  expect(session.status()).toBe(200);
+  return { slug, token: (await session.json()).accessToken };
 }
 
 function monitor(page, errors) {

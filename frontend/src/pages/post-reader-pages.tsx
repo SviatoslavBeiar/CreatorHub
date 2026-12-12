@@ -34,6 +34,7 @@ import {
 } from '@/features/post/post-queries';
 import { RichTextRenderer } from '@/features/post/rich-text';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
+import '@/styles/public-experience.css';
 
 function usePostPagination() {
   const [parameters, setParameters] = useSearchParams();
@@ -71,7 +72,7 @@ function PostUnavailable({ title }: { title: string }) {
 function ReaderLayout({ children }: { children: React.ReactNode }) {
   return (
     <PublicLayout>
-      <div className="container profile-public-area">
+      <div className="container profile-public-area reader-layout">
         <div className="page-stack profile-page">{children}</div>
       </div>
     </PublicLayout>
@@ -182,7 +183,7 @@ function LockedMembership({ post }: { post: PublicPostDetail }) {
             CreatorHub is waiting for verified payment and current paid
             coverage.
           </p>
-          <Link className="text-link" to={checkout}>
+          <Link className="button button-outline" to={checkout}>
             View checkout
           </Link>
         </>
@@ -194,7 +195,7 @@ function LockedMembership({ post }: { post: PublicPostDetail }) {
               : 'Review your plan and verified coverage. A membership may cover a different tier or billing period.'}
           </p>
           <Link
-            className="text-link"
+            className="button button-outline"
             to={`/settings/memberships/${membership.id}`}
           >
             {membershipNeedsPayment(membership)
@@ -203,13 +204,16 @@ function LockedMembership({ post }: { post: PublicPostDetail }) {
           </Link>
         </>
       ) : state.status !== 'authenticated' || membershipQuery.isError ? (
-        <Link className="text-link" to="/settings/memberships">
+        <Link className="button button-outline" to="/settings/memberships">
           Check your memberships
         </Link>
       ) : membershipQuery.isPending || offers.isPending ? (
         <p role="status">Checking membership options…</p>
       ) : available ? (
-        <Link className="text-link" to={`${creatorPath}#creator-memberships`}>
+        <Link
+          className="button button-primary"
+          to={`${creatorPath}#creator-memberships`}
+        >
           Choose membership
         </Link>
       ) : (
@@ -253,8 +257,8 @@ function Reader({
         <PostTags tags={post.tags} creatorSlug={post.creator.slug} />
         {post.teaser && <p className="post-teaser">{post.teaser}</p>}
         {post.access === 'LOCKED' ? (
-          <section className="post-locked">
-            <h2>This post is locked</h2>
+          <section className="post-locked" aria-labelledby="locked-post-title">
+            <h2 id="locked-post-title">This post is locked</h2>
             {followerAudience ? (
               <>
                 <p>Follow this creator to read the full post.</p>
@@ -351,7 +355,7 @@ export function FollowingFeedPage() {
   const { page, update } = usePostPagination();
   const query = useFollowingFeed(page);
   return (
-    <div className="page-stack profile-page">
+    <div className="page-stack profile-page member-feed">
       <header className="page-heading">
         <h1>Following feed</h1>
         <p>Recent posts from the creators you follow.</p>
@@ -369,7 +373,7 @@ export function FollowingFeedPage() {
             {result.items.length > 0 ? (
               <PostCards posts={result.items} showCreators />
             ) : (
-              <section className="surface">
+              <section className="creator-results-empty">
                 <h2>No posts to show</h2>
                 <p>Follow creators to see their published posts here.</p>
                 <Link

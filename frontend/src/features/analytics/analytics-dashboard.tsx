@@ -14,9 +14,21 @@ function money(amount: string | null, currency: AnalyticsCurrency) {
     : formatMoney({ amountMinor: amount, currency });
 }
 
-function Metrics({ items }: { items: [string, ReactNode][] }) {
+function Metrics({
+  items,
+  emphasis = false,
+}: {
+  items: [string, ReactNode][];
+  emphasis?: boolean;
+}) {
   return (
-    <dl className="analytics-metrics">
+    <dl
+      className={
+        emphasis
+          ? 'analytics-metrics analytics-metrics-primary'
+          : 'analytics-metrics'
+      }
+    >
       {items.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
@@ -66,6 +78,7 @@ function Revenue({ data }: { data: AnalyticsOverview }) {
           >
             <h3>{group.currency} revenue</h3>
             <Metrics
+              emphasis
               items={[
                 [
                   'Gross collections',
@@ -85,16 +98,18 @@ function Revenue({ data }: { data: AnalyticsOverview }) {
                     ? money(group.afterPlatformFeesMinor, group.currency)
                     : unavailable,
                 ],
-                [
-                  'Successful payments',
-                  canReport ? count(group.payments) : unavailable,
-                ],
-                [
-                  'Renewal payments',
-                  canReport ? count(group.renewals) : unavailable,
-                ],
               ]}
             />
+            <dl className="analytics-payment-counts">
+              <div>
+                <dt>Successful payments</dt>
+                <dd>{canReport ? count(group.payments) : unavailable}</dd>
+              </div>
+              <div>
+                <dt>Renewal payments</dt>
+                <dd>{canReport ? count(group.renewals) : unavailable}</dd>
+              </div>
+            </dl>
             {canReport && group.platformFeesMinor === null && (
               <p className="muted">
                 Some payments lack a recorded platform fee in the charge
@@ -119,7 +134,9 @@ function Revenue({ data }: { data: AnalyticsOverview }) {
                 />
               </div>
             )}
-            <h4>Recurring revenue snapshot</h4>
+            <h4 className="analytics-snapshot-title">
+              Recurring revenue snapshot
+            </h4>
             <Metrics
               items={[
                 [

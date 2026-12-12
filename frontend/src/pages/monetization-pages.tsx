@@ -38,8 +38,8 @@ function MonetizationWorkspace({ returning = false }: { returning?: boolean }) {
         <div>
           <h1>Monetization</h1>
           <p>
-            Set up Stripe and check your account’s readiness for future
-            memberships.
+            Manage your Stripe connection and check membership checkout
+            readiness.
           </p>
         </div>
         {controls.query.data?.sandbox && (
@@ -71,7 +71,16 @@ function MonetizationWorkspace({ returning = false }: { returning?: boolean }) {
       </ProfileQueryData>
       {summary && (
         <section className="surface" aria-label="Membership checkout">
-          <h2>Membership checkout</h2>
+          <div className="staff-list-heading">
+            <h2>Membership checkout</h2>
+            <span
+              className={
+                summary.checkoutAvailable ? 'badge' : 'badge badge-neutral'
+              }
+            >
+              {summary.checkoutAvailable ? 'Available' : 'Unavailable'}
+            </span>
+          </div>
           {summary.checkoutAvailable ? (
             <p>Ready to accept Sandbox membership purchases.</p>
           ) : (

@@ -11,8 +11,15 @@ export function ThemeToggle() {
     setTheme(next);
   };
   return (
-    <Button className="button-quiet theme-button" onClick={changeTheme}>
-      {theme === 'light' ? 'Dark mode' : 'Light mode'}
+    <Button
+      className="button-quiet theme-button"
+      data-current-theme={theme}
+      onClick={changeTheme}
+    >
+      <span className="theme-glyph" aria-hidden="true" />
+      <span className="theme-name">
+        {theme === 'light' ? 'Dark mode' : 'Light mode'}
+      </span>
     </Button>
   );
 }
