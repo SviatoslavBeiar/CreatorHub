@@ -1,6 +1,8 @@
 package com.creatorhub.billing.payment;
 
 import com.creatorhub.billing.connect.StripeConnectSettings;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,10 +21,12 @@ class PaymentStore {
             """;
     private final JdbcClient jdbc;
     private final StripeConnectSettings connect;
+    private final DomainOutbox outbox;
 
-    PaymentStore(JdbcClient jdbc, StripeConnectSettings connect) {
+    PaymentStore(JdbcClient jdbc, StripeConnectSettings connect, DomainOutbox outbox) {
         this.jdbc = jdbc;
         this.connect = connect;
+        this.outbox = outbox;
     }
 
     Optional<Attempt> find(UUID id) {
@@ -81,7 +85,10 @@ class PaymentStore {
             StoredSubscription saved = writeSubscription(current, evidence, observedAt);
             subscriptionStatus = saved.status();
             if (evidence.payment() != null) {
-                writePayment(current, saved.id(), evidence.payment(), observedAt);
+                writePayment(current, saved.id(), evidence.payment(), evidence.providerTestClock(), observedAt);
+                if (Boolean.FALSE.equals(evidence.providerTestClock())) {
+                    recordInitialPayment(current.id(), saved.id(), evidence.payment().paidAt());
+                }
             }
         }
         jdbc.sql("""
@@ -117,7 +124,8 @@ class PaymentStore {
                         row.getString("provider_status"))).optional().orElseThrow(PaymentProblems::mismatch);
     }
 
-    private void writePayment(Attempt checkout, UUID subscription, PaymentEvidence.Payment payment, Instant recordedAt) {
+    private void writePayment(Attempt checkout, UUID subscription, PaymentEvidence.Payment payment, Boolean providerTestClock,
+                              Instant recordedAt) {
         jdbc.sql("""
                 INSERT INTO stripe_initial_payments (id, subscription_id, environment, platform_account_id, stripe_invoice_id,
                     stripe_invoice_payment_id, stripe_payment_intent_id, stripe_charge_id, stripe_transfer_id,
@@ -133,12 +141,23 @@ class PaymentStore {
         jdbc.sql("""
                 INSERT INTO stripe_invoices (id, subscription_id, environment, platform_account_id, stripe_invoice_id,
                     status, billing_reason, currency, amount_due_minor, amount_paid_minor, amount_remaining_minor,
-                    payment_state, paid_at, last_synced_at)
+                    payment_state, paid_at, last_synced_at, provider_test_clock)
                 VALUES (:id, :subscription, 'sandbox', :platform, :invoice, 'paid', 'subscription_create',
-                    :currency, :amount, :amount, 0, 'PAID', :paid, :recorded)
+                    :currency, :amount, :amount, 0, 'PAID', :paid, :recorded, :testClock)
                 """).param("id", UUID.randomUUID()).param("subscription", subscription).param("platform", connect.platformAccountId())
                 .param("invoice", payment.invoiceId()).param("amount", checkout.amount()).param("currency", checkout.currency())
-                .param("paid", utc(payment.paidAt())).param("recorded", utc(recordedAt)).update();
+                .param("paid", utc(payment.paidAt())).param("recorded", utc(recordedAt))
+                .param("testClock", providerTestClock).update();
+    }
+
+    private void recordInitialPayment(UUID checkout, UUID subscription, Instant paidAt) {
+        var recipient = jdbc.sql("""
+                select c.subscriber_user_id, p.user_id as creator_user_id
+                from checkout_sessions c join creator_profiles p on p.id = c.creator_id where c.id = :checkout
+                """).param("checkout", checkout).query((row, ignored) -> new PaymentRecipient(
+                        row.getObject("subscriber_user_id", UUID.class), row.getObject("creator_user_id", UUID.class))).single();
+        outbox.append(Kind.PAYMENT_SUCCEEDED, subscription, null, null, recipient.subscriber(), subscription.toString(), paidAt);
+        outbox.append(Kind.MEMBERSHIP_STARTED, subscription, null, null, recipient.creator(), subscription.toString(), paidAt);
     }
 
     void flagMismatch(Attempt attempt, Instant now) {
@@ -163,4 +182,5 @@ class PaymentStore {
                    long amount, String currency, String interval, BigDecimal feePercent) { }
 
     private record StoredSubscription(UUID id, String status) { }
+    private record PaymentRecipient(UUID subscriber, UUID creator) { }
 }

@@ -273,32 +273,41 @@ erDiagram
 
 Engagement owns these tables. Post withdrawal and account restrictions leave the relationships in place and current policy governs visibility. Genuine hard deletion of a parent post cascades its engagement, comments restrict hard deletion of their author, and likes and bookmarks cascade with the referenced records. Counts come from indexed relationships and include only visible discussion.
 
-## Notifications and operations (planned)
+## Notifications (implemented in 018)
 
 ```mermaid
 erDiagram
     users ||--o{ notifications : receives
     users ||--o{ notification_preferences : sets
+    users ||--o{ notification_deliveries : receives
+    outbox_events ||--o{ notifications : produces
+    outbox_events ||--o{ notification_deliveries : queues
+```
+
+| Table | Access and integrity |
+| --- | --- |
+| `outbox_events` | UUID event, versioned kind, source identifiers, logical unique `(kind, dedup_key)`, processing state, attempts, next attempt, lease and publication cursor. Partial indexes serve pending and expired claims. Source identifiers are durable historical references. |
+| `notifications` | Unique recipient and event. Recipient timeline, category and partial unread indexes support bounded pagination and read-state changes. |
+| `notification_preferences` | Composite key `(recipient_id, kind, channel)` stores only explicit overrides. |
+| `notification_deliveries` | Unique recipient, event and channel. Pending and expired-lease indexes support bounded SMTP processing. |
+
+Recipient-owned entries cascade on hard account deletion. Events with deliveries or inbox entries cannot be hard-deleted. Bounded timeline retention leaves compact outbox and delivery identities available for deduplication. [Notification ADR](adr/0018-notifications-outbox.md)
+
+## Operations (planned)
+
+```mermaid
+erDiagram
     users ||--o{ reports : submits
     users o|--o{ reports : reported_user
     posts o|--o{ reports : reported_post
     comments o|--o{ reports : reported_comment
     reports ||--o{ moderation_actions : actions
     users ||--o{ moderation_actions : performs
-    outbox_events {
-        uuid id PK
-        uuid aggregate_id
-        string aggregate_type
-        string event_type
-    }
 ```
 
 | Table | Owner | Target columns and access paths |
 | --- | --- | --- |
-| `notifications` | `notification` | `recipient_user_id`, `kind`, optional logical `source_event_id`, narrowly shaped JSONB template parameters, `created_at`, optional `read_at`. Unique `(recipient_user_id, kind, source_event_id)` for identified events. Index `(recipient_user_id, created_at DESC, id)` and unread rows by recipient. |
-| `notification_preferences` | `notification` | `user_id`, `kind`, `channel`, `enabled`, `updated_at`. Unique `(user_id, kind, channel)` for recipient-specific preference. |
 | `reports` | `moderation` | `reporter_user_id`, exactly one of `target_user_id`, `target_post_id`, `target_comment_id`, `reason_code`, optional description, status and audit timestamps. Each target has a real FK. Index `(status, created_at, id)` for review and target lookups for repeat reports. |
 | `moderation_actions` | `moderation` | `report_id`, `actor_user_id`, `action`, `reason_code`, `occurred_at`. Index `(report_id, occurred_at, id)`. Changes to a user's status or content visibility go through the owning module. |
-| `outbox_events` | Shared database infrastructure, originating module owns each event | `aggregate_type`, `aggregate_id`, `event_type`, `schema_version`, immutable JSONB payload, `created_at`, optional `published_at`, `attempt_count`, optional `next_attempt_at`. Index unpublished work by next-attempt time and ID. Write the event within the owning transaction. Consumers deduplicate by event ID. |
 
-Preferences and recipient-owned notifications will cascade with their parents. Reports and moderation actions will restrict deletion of referenced records. Outbox resource IDs deliberately have no polymorphic FK to business tables. Analytics initially reads approved projections and owns no source-of-truth tables.
+Reports and moderation actions will restrict deletion of referenced records. Analytics will read approved projections.

@@ -84,7 +84,12 @@ export function DashboardPage() {
           </Link>
         </div>
       </section>
-      <p className="muted">Paid creator memberships are planned.</p>
+      <section className="surface" aria-labelledby="dashboard-memberships">
+        <h2 id="dashboard-memberships">Memberships</h2>
+        <Link className="button button-outline" to="/settings/memberships">
+          My memberships
+        </Link>
+      </section>
     </div>
   );
 }

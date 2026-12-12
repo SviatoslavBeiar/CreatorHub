@@ -12,6 +12,8 @@ import com.creatorhub.billing.connect.ConnectModels.ConnectedAccount;
 import com.creatorhub.billing.connect.ConnectModels.Requirements;
 import com.creatorhub.billing.connect.ConnectModels.Status;
 import com.creatorhub.creator.CreatorVisibility;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -23,10 +25,12 @@ class ConnectStorage {
 
     private final JdbcClient jdbc;
     private final StripeConnectSettings settings;
+    private final DomainOutbox outbox;
 
-    ConnectStorage(JdbcClient jdbc, StripeConnectSettings settings) {
+    ConnectStorage(JdbcClient jdbc, StripeConnectSettings settings, DomainOutbox outbox) {
         this.jdbc = jdbc;
         this.settings = settings;
+        this.outbox = outbox;
     }
 
     Optional<ConnectedAccount> findOwner(UUID creator) {
@@ -85,12 +89,18 @@ class ConnectStorage {
     }
 
     void attach(ConnectedAccount reservation, StripeConnectGateway.Account provider, Instant now) {
-        providerUpdate(reservation, provider, now, "stripe_account_id is null").update();
+        if (providerUpdate(reservation, provider, now, "stripe_account_id is null").update() == 1) {
+            recordReadiness(reservation, Status.from(provider), now);
+        }
     }
 
     boolean synchronize(ConnectedAccount attempt, StripeConnectGateway.Account provider, Instant now) {
-        return providerUpdate(attempt, provider, now, "version = :version and status <> 'DISCONNECTED'")
+        boolean applied = providerUpdate(attempt, provider, now, "version = :version and status <> 'DISCONNECTED'")
                 .param("version", attempt.version()).update() == 1;
+        if (applied) {
+            recordReadiness(attempt, Status.from(provider), now);
+        }
+        return applied;
     }
 
     private JdbcClient.StatementSpec providerUpdate(ConnectedAccount account, StripeConnectGateway.Account provider,
@@ -116,12 +126,41 @@ class ConnectStorage {
     }
 
     boolean markMissing(ConnectedAccount attempt, Instant now) {
-        return mark("version = :version", attempt.id(), Status.DISCONNECTED, now)
+        boolean applied = mark("version = :version", attempt.id(), Status.DISCONNECTED, now)
                 .param("version", attempt.version()).update() == 1;
+        if (applied) {
+            recordReadiness(attempt, Status.DISCONNECTED, now);
+        }
+        return applied;
     }
 
     void deauthorize(ConnectedAccount account, Instant now) {
-        mark("true", account.id(), Status.DISCONNECTED, now).update();
+        if (mark("true", account.id(), Status.DISCONNECTED, now).update() == 1) {
+            recordReadiness(account, Status.DISCONNECTED, now);
+        }
+    }
+
+    private void recordReadiness(ConnectedAccount previous, Status next, Instant now) {
+        var old = previous.status();
+        boolean previouslyReady = old == Status.READY || old == Status.SYNC_ERROR
+                && previous.lastSyncedAt() != null && previous.detailsSubmitted() && !previous.providerRestricted()
+                && previous.requirements().currentlyDue() == 0 && previous.requirements().pastDue() == 0
+                && previous.requirements().pendingVerification() == 0 && previous.cardPaymentsActive()
+                && previous.transfersActive() && previous.chargesEnabled() && previous.payoutsEnabled();
+        Kind kind;
+        if (next == Status.READY && !previouslyReady) {
+            kind = Kind.CONNECT_ACCOUNT_READY;
+        } else if (next == Status.DISCONNECTED || next == Status.RESTRICTED && (previouslyReady
+                || (old != Status.SYNC_ERROR && old != Status.RESTRICTED))) {
+            kind = Kind.CONNECT_ACCOUNT_RESTRICTED;
+        } else {
+            return;
+        }
+        UUID recipient = jdbc.sql("""
+                select c.user_id from creator_stripe_accounts s join creator_profiles c on c.id = s.creator_id
+                where s.id = :mapping
+                """).param("mapping", previous.id()).query(UUID.class).single();
+        outbox.append(kind, previous.id(), null, null, recipient, previous.id() + ":" + (previous.version() + 1), now);
     }
 
     private JdbcClient.StatementSpec mark(String guard, UUID id, Status status, Instant now) {

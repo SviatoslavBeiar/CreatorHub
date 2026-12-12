@@ -1675,3 +1675,138 @@ textarea.engagement-input {
 .media-attachment figcaption {
   font-size: 0.925rem;
 }
+
+.notification-control {
+  position: relative;
+}
+
+.notification-bell {
+  position: relative;
+  min-width: 2.45rem;
+  min-height: 2.45rem;
+  padding: 0.35rem;
+}
+
+.notification-bell-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.notification-badge {
+  position: absolute;
+  inset: -0.18rem -0.24rem auto auto;
+  min-width: 1.15rem;
+  padding-inline: 0.2rem;
+  border: 1px solid var(--card);
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
+.notification-popover {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 0.6rem) 0 auto auto;
+  display: grid;
+  gap: 0.75rem;
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: min(30rem, 75dvh);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.notification-popover h2,
+.notification-preference-group legend {
+  font-weight: 680;
+}
+
+.notification-list,
+.notification-feedback,
+.notification-preferences {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.notification-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notification-item {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.notification-item[data-unread='true'] {
+  border-inline-start: 3px solid var(--primary);
+}
+
+.notification-meta,
+.notification-filter,
+.notification-channels,
+.notification-preference-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.8rem;
+}
+
+.notification-meta time,
+.notification-unread {
+  font-size: 0.85rem;
+}
+
+.notification-unread {
+  color: var(--accent-foreground);
+  font-weight: 650;
+}
+
+.notification-filter {
+  align-items: end;
+}
+
+.notification-checkbox {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.notification-checkbox input {
+  accent-color: var(--primary);
+}
+
+.notification-preference-row {
+  justify-content: space-between;
+  padding-block: 0.65rem;
+}
+
+.notification-preference-row + .notification-preference-row {
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 48rem) {
+  .notification-popover {
+    position: fixed;
+    inset: 4.65rem 1rem auto;
+    width: auto;
+  }
+  .app-topbar .topbar-actions {
+    gap: clamp(0.2rem, 1.7vw, 0.75rem);
+  }
+  .app-topbar .theme-button {
+    padding-inline: 0.4rem;
+    white-space: nowrap;
+  }
+}

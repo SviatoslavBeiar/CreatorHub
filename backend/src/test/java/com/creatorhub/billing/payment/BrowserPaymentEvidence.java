@@ -64,7 +64,7 @@ public class BrowserPaymentEvidence {
                                     session.expiresAt(), null, null));
                 }
                 return Optional.of(new PaymentEvidence(attempt.sessionId(), "PAYMENT_CONFIRMED", session.expiresAt(),
-                        new PaymentEvidence.Subscription("sub_" + key(attempt), "active"), payment(attempt, false)));
+                        new PaymentEvidence.Subscription("sub_" + key(attempt), "active"), payment(attempt, false), false));
             }
         };
     }

@@ -83,3 +83,7 @@ An active authenticated subscriber can purchase another eligible creator’s cur
 ## Engagement
 
 Anonymous readers may see visible discussion on published public posts. Other discussion and new likes require current full access, including the matching creator and original tier for selected-tier posts. Authors can edit their own visible comments while eligible and remove their own historical comments after access ends. Eligible post owners can hide, restore and pin within their own published posts. A creator cannot edit another author's text or restore an author deletion. Only the authenticated owner can read or remove their bookmarks. Saving a discoverable teaser grants no content access. [Engagement ADR](adr/0017-community-engagement.md)
+
+## Notifications
+
+Inbox and preference operations are scoped to the current session's user. Read-state mutations require CSRF and return 404 for another user's notification. The timeline re-evaluates relevant post and comment access and withholds obsolete targets. Publication delivery uses the exact current entitlement or following policy. Billing notices stay private to the account that owns the activity. [Notification ADR](adr/0018-notifications-outbox.md)

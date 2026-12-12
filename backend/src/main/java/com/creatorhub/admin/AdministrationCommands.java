@@ -18,6 +18,8 @@ import com.creatorhub.admin.AdminApi.RoleReplacement;
 import com.creatorhub.admin.AdminApi.Suspension;
 import com.creatorhub.admin.AdminApi.UserDetail;
 import com.creatorhub.auth.AuthSessions;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import com.creatorhub.user.AccountAuthorityLock;
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserAccounts;
@@ -41,10 +43,11 @@ public class AdministrationCommands {
     private final AdminAudit audit;
     private final AdministrationQueries queries;
     private final Clock clock;
+    private final DomainOutbox outbox;
 
     AdministrationCommands(AccountAuthorityLock writeLock, UserAccounts accounts, AuthSessions sessions,
                            AccountRestrictionHistory restrictions, AdminAudit audit, AdministrationQueries queries,
-                           Clock clock) {
+                           Clock clock, DomainOutbox outbox) {
         this.writeLock = writeLock;
         this.accounts = accounts;
         this.sessions = sessions;
@@ -52,6 +55,7 @@ public class AdministrationCommands {
         this.audit = audit;
         this.queries = queries;
         this.clock = clock;
+        this.outbox = outbox;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -119,6 +123,7 @@ public class AdministrationCommands {
         audit.append(actor.id(), AuditAction.ACCOUNT_RESTRICTION_REVOKED, targetId, now, metadata);
         metadata.put("revokedSessions", sessions.revokeForAccount(targetId, now));
         audit.append(actor.id(), AuditAction.USER_RESTORED, targetId, now, metadata);
+        outbox.append(Kind.ACCOUNT_RESTORED, targetId, null, null, targetId, restriction.id().toString(), now);
         return queries.detail(targetId, false, now);
     }
 
@@ -156,6 +161,7 @@ public class AdministrationCommands {
         metadata.put("revokedSessions", revoked);
         audit.append(actor.id(), suspension ? AuditAction.USER_SUSPENDED : AuditAction.USER_BANNED,
                 target.id(), now, metadata);
+        outbox.append(Kind.ACCOUNT_RESTRICTED, target.id(), null, null, target.id(), restriction.toString(), now);
         return queries.detail(target.id(), false, now);
     }
 

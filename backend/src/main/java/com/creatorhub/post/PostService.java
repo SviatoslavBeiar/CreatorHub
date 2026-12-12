@@ -35,6 +35,8 @@ import com.creatorhub.post.PostModels.Transition;
 import com.creatorhub.post.PostAttachments.AttachmentState;
 import com.creatorhub.post.PostStorage.SelectedTier;
 import com.creatorhub.shared.exception.ApiProblem;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import com.creatorhub.user.UserAccounts;
 import com.creatorhub.user.UserStatus;
 import org.springframework.beans.factory.annotation.Value;
@@ -57,10 +59,11 @@ class PostService {
     private final PostStorage storage;
     private final PostAttachments attachments;
     private final Clock clock;
+    private final DomainOutbox outbox;
     private final int maxPageSize;
 
     PostService(CreatorProfileAccess creators, PublishedMembershipTiers membership, PaidMembershipEntitlements entitlements, UserAccounts accounts,
-                AuthSessions sessions, PostStorage storage, PostAttachments attachments, Clock clock,
+                AuthSessions sessions, PostStorage storage, PostAttachments attachments, Clock clock, DomainOutbox outbox,
                 @Value("${creatorhub.post.max-page-size:100}") int maxPageSize) {
         if (maxPageSize < 1 || maxPageSize > 100) {
             throw new IllegalArgumentException("creatorhub.post.max-page-size must be between 1 and 100.");
@@ -73,6 +76,7 @@ class PostService {
         this.storage = storage;
         this.attachments = attachments;
         this.clock = clock;
+        this.outbox = outbox;
         this.maxPageSize = maxPageSize;
     }
 
@@ -213,8 +217,12 @@ class PostService {
                 yield Status.ARCHIVED;
             }
         };
-        if (!storage.lifecycle(creator, current, next, now())) {
+        var at = now();
+        if (!storage.lifecycle(creator, current, next, at)) {
             throw versionConflict();
+        }
+        if (next == Status.PUBLISHED && current.firstPublishedAt() == null) {
+            outbox.append(Kind.POST_PUBLISHED, id, UUID.fromString(jwt.getSubject()), creator, null, id.toString(), at);
         }
         return detail(creator, post(creator, id));
     }
@@ -235,7 +243,16 @@ class PostService {
     @PreAuthorize("permitAll()")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<UUID, PostEngagementAccess> engagementPosts(Jwt jwt, Collection<UUID> ids) {
-        UUID viewer = viewer(jwt);
+        return authorizedSummaries(viewer(jwt), ids);
+    }
+
+    @PreAuthorize("permitAll()")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<UUID, PostEngagementAccess> notificationPosts(UUID recipient, Collection<UUID> ids) {
+        return authorizedSummaries(recipient, ids);
+    }
+
+    private Map<UUID, PostEngagementAccess> authorizedSummaries(UUID viewer, Collection<UUID> ids) {
         if (ids.isEmpty()) {
             return Map.of();
         }

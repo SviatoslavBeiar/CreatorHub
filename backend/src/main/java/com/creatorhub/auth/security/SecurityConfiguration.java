@@ -104,6 +104,11 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.DELETE, AUTH + "/sessions/*").authenticated()
                         .requestMatchers(HttpMethod.POST, AUTH + "/logout-all", AUTH + "/change-password").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, USERS + "/me/notifications", USERS + "/me/notifications/unread-count",
+                                USERS + "/me/notification-preferences").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, USERS + "/me/notifications/*/read",
+                                USERS + "/me/notifications/*/unread", USERS + "/me/notification-preferences").authenticated()
+                        .requestMatchers(HttpMethod.POST, USERS + "/me/notifications/read-all").authenticated()
                         .requestMatchers(HttpMethod.GET, USERS + "/me/bookmarks").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/posts/engagement", "/api/v1/posts/*/comments",
                                 "/api/v1/posts/*/comments/*/replies").permitAll()

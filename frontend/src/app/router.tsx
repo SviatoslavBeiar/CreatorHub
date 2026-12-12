@@ -90,6 +90,20 @@ export const routes: RouteObject[] = [
           { path: 'creator/onboarding', element: <CreatorOnboardingPage /> },
           { path: 'following', element: <FollowingPage /> },
           {
+            path: 'notifications',
+            lazy: async () => ({
+              Component: (await import('@/pages/notification-pages'))
+                .NotificationCenterPage,
+            }),
+          },
+          {
+            path: 'settings/notifications',
+            lazy: async () => ({
+              Component: (await import('@/pages/notification-pages'))
+                .NotificationSettingsPage,
+            }),
+          },
+          {
             path: 'saved',
             lazy: async () => ({
               Component: (await import('@/pages/saved-posts-page'))

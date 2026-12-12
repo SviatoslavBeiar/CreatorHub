@@ -33,8 +33,14 @@ final class StripePaymentValidity {
                 || transfer.getReversed() == null || charge.getDisputed() == null) {
             return FinancialValidity.UNKNOWN;
         }
-        if (Boolean.TRUE.equals(transfer.getReversed()) || transfer.getAmountReversed() > refunded) {
+        if (Boolean.TRUE.equals(transfer.getReversed()) || refunded == 0 && transfer.getAmountReversed() > 0) {
             return FinancialValidity.REVERSED;
+        }
+        if (transfer.getAmountReversed() > 0) {
+            if (charge.getCurrency() == null || !charge.getCurrency().equals(transfer.getCurrency())) {
+                return FinancialValidity.UNKNOWN;
+            }
+            if (transfer.getAmountReversed() > refunded) return FinancialValidity.REVERSED;
         }
         return refunded > 0 ? FinancialValidity.PARTIALLY_REFUNDED : FinancialValidity.VALID;
     }

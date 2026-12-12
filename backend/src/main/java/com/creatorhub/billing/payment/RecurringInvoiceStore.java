@@ -2,6 +2,8 @@ package com.creatorhub.billing.payment;
 
 import com.creatorhub.billing.connect.StripeConnectSettings;
 import com.creatorhub.billing.payment.RecurringInvoiceStripe.InvoiceObservation;
+import com.creatorhub.shared.outbox.DomainOutbox;
+import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -17,10 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 class RecurringInvoiceStore {
     private final JdbcClient jdbc;
     private final StripeConnectSettings identity;
+    private final DomainOutbox outbox;
 
-    RecurringInvoiceStore(JdbcClient jdbc, StripeConnectSettings identity) {
+    RecurringInvoiceStore(JdbcClient jdbc, StripeConnectSettings identity, DomainOutbox outbox) {
         this.jdbc = jdbc;
         this.identity = identity;
+        this.outbox = outbox;
     }
 
     Optional<Membership> membership(PaymentStore.Attempt checkout) {
@@ -112,6 +116,16 @@ class RecurringInvoiceStore {
 
     @Transactional
     void reconcile(Membership membership, InvoiceObservation invoice, Instant observedAt, boolean coverageEligible) {
+        // A membership lock orders the previous invoice observation with two concurrent first deliveries.
+        jdbc.sql("SELECT id FROM stripe_subscriptions WHERE id = :id FOR UPDATE").param("id", membership.id())
+                .query(UUID.class).optional().orElseThrow(PaymentProblems::mismatch);
+        var previous = jdbc.sql("""
+                SELECT payment_state, provider_test_clock FROM stripe_invoices
+                WHERE subscription_id = :subscription AND environment = 'sandbox' AND platform_account_id = :platform
+                  AND stripe_invoice_id = :invoice
+                """).param("subscription", membership.id()).param("platform", identity.platformAccountId())
+                .param("invoice", invoice.id()).query((row, ignored) -> new PreviousInvoice(row.getString("payment_state"),
+                        row.getObject("provider_test_clock", Boolean.class))).optional().orElse(null);
         UUID invoiceId = jdbc.sql("""
                 INSERT INTO stripe_invoices (id, subscription_id, environment, platform_account_id, stripe_invoice_id,
                     status, billing_reason, currency, amount_due_minor, amount_paid_minor, amount_remaining_minor,
@@ -151,20 +165,42 @@ class RecurringInvoiceStore {
             return;
         }
         if (invoice.proof() == null) {
+            if (ordinaryRenewal(membership, invoice, previous) && "FAILED".equals(invoice.paymentState())
+                    && (previous == null || !"FAILED".equals(previous.paymentState()))) {
+                recordRenewal(Kind.PAYMENT_FAILED, membership, invoiceId, observedAt);
+            }
             return;
         }
         var payment = invoice.proof().payment();
+        boolean inserted = false;
         if ("subscription_create".equals(invoice.reason())) {
             if (!confirmInitialPayment(membership, payment)) {
                 throw PaymentProblems.mismatch();
             }
         } else {
-            writeRenewal(invoiceId, membership.checkout(), payment, observedAt);
+            inserted = writeRenewal(invoiceId, membership.checkout(), payment, observedAt);
         }
         updateFinancialValidity(invoiceId, invoice, observedAt);
         if (coverageEligible && invoice.period() != null && invoice.proof().validity().eligible()) {
             writePeriod(membership.id(), invoiceId, invoice.period(), observedAt);
         }
+        if (inserted && ordinaryRenewal(membership, invoice, previous) && invoice.proof().validity().eligible()) {
+            var kind = previous != null && "FAILED".equals(previous.paymentState())
+                    ? Kind.PAYMENT_RECOVERED : Kind.MEMBERSHIP_RENEWED;
+            recordRenewal(kind, membership, invoiceId, payment.paidAt());
+        }
+    }
+
+    private static boolean ordinaryRenewal(Membership membership, InvoiceObservation invoice, PreviousInvoice previous) {
+        return Boolean.FALSE.equals(invoice.providerTestClock()) && (previous == null || !Boolean.TRUE.equals(previous.testClock()))
+                && "subscription_cycle".equals(invoice.reason()) && invoice.period() != null
+                && membership.checkout().currency().equalsIgnoreCase(invoice.currency()) && membership.checkout().amount() == invoice.due();
+    }
+
+    private void recordRenewal(Kind kind, Membership membership, UUID invoice, Instant at) {
+        UUID subscriber = jdbc.sql("SELECT subscriber_user_id FROM checkout_sessions WHERE id = :checkout")
+                .param("checkout", membership.checkout().id()).query(UUID.class).single();
+        outbox.append(kind, membership.id(), null, invoice, subscriber, invoice.toString(), at);
     }
 
     private void updateFinancialValidity(UUID invoiceId, InvoiceObservation invoice, Instant observedAt) {
@@ -190,7 +226,7 @@ class RecurringInvoiceStore {
                 .param("amount", membership.checkout().amount()).param("currency", membership.checkout().currency()).update() == 1;
     }
 
-    private void writeRenewal(UUID invoice, PaymentStore.Attempt checkout, PaymentEvidence.Payment payment, Instant now) {
+    private boolean writeRenewal(UUID invoice, PaymentStore.Attempt checkout, PaymentEvidence.Payment payment, Instant now) {
         String scope = identity.platformAccountId();
         if (jdbc.sql("""
                 SELECT EXISTS(SELECT 1 FROM stripe_initial_payments WHERE environment='sandbox' AND platform_account_id = :platform
@@ -201,7 +237,7 @@ class RecurringInvoiceStore {
                 .param("charge", payment.chargeId()).param("invoice", invoice).query(Boolean.class).single()) {
             throw PaymentProblems.mismatch();
         }
-        jdbc.sql("""
+        int inserted = jdbc.sql("""
                 INSERT INTO stripe_recurring_payments (id, invoice_id, environment, platform_account_id,
                     stripe_invoice_payment_id, stripe_payment_intent_id, stripe_charge_id, stripe_transfer_id,
                     stripe_application_fee_id, amount_minor, currency, application_fee_minor, paid_at, created_at)
@@ -228,6 +264,7 @@ class RecurringInvoiceStore {
         if (matches != 1) {
             throw PaymentProblems.mismatch();
         }
+        return inserted == 1;
     }
 
     private void writePeriod(UUID membership, UUID invoice, RecurringInvoiceStripe.ServicePeriod period, Instant now) {
@@ -253,4 +290,5 @@ class RecurringInvoiceStore {
 
     record Membership(UUID id, String providerId, String providerItemId, String latestInvoice, PaymentStore.Attempt checkout) { }
     record AdjustmentTarget(UUID checkout, String invoice) { }
+    private record PreviousInvoice(String paymentState, Boolean testClock) { }
 }

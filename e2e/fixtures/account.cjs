@@ -36,7 +36,7 @@ async function verifiedAccount(page, request, displayName) {
   return { username, email, password };
 }
 
-async function signIn(page, account, expected = 200) {
+async function signIn(page, account, expected = 200, destination = /\/dashboard$/) {
   await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(account.password);
@@ -45,7 +45,7 @@ async function signIn(page, account, expected = 200) {
   const response = await login;
   expect(response.status()).toBe(expected);
   if (expected !== 200) return undefined;
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(destination);
   return (await response.json()).accessToken;
 }
 

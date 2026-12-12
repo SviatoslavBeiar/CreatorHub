@@ -70,7 +70,7 @@ function bootstrap(project, userId) {
   if (binding !== expectedBinding) throw new Error('Bootstrap requires the isolated Compose project');
   try {
     execFileSync('docker', [...compose, 'run', '--rm', '--no-deps', '-e',
-      'SPRING_PROFILES_ACTIVE=dev,admin-bootstrap', '-e', 'STRIPE_ENABLED=false', 'backend',
+      'SPRING_PROFILES_ACTIVE=dev,admin-bootstrap', '-e', 'STRIPE_ENABLED=false', '-e', 'STRIPE_CHECKOUT_ENABLED=false', 'backend',
       `--creatorhub.bootstrap.user-id=${userId}`], options);
   } catch (error) {
     throw new Error(`The isolated administrator bootstrap command failed with exit status ${error.status}`);

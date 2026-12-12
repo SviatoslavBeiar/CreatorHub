@@ -13,7 +13,9 @@ public record StripeCheckoutSettings(boolean enabled, String platformWebhookSecr
         String successUrl, String cancelUrl) {
 
     public static boolean supports(String currency, long amountMinor) {
-        return "PLN".equals(currency) && amountMinor >= 200 && amountMinor <= 99_999_999;
+        if (amountMinor > 99_999_999) return false;
+        return ("PLN".equals(currency) && amountMinor >= 200)
+                || ("USD".equals(currency) && amountMinor >= 100);
     }
 
     void validate(StripeConnectSettings connect) {

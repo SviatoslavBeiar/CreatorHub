@@ -71,16 +71,16 @@ class PostInteractions {
                 .param("viewer", viewer).query(Long.class).single();
     }
 
-    void postLike(UUID viewer, UUID post, boolean liked) {
+    boolean postLike(UUID viewer, UUID post, boolean liked) {
         String sql = liked ? "insert into post_likes (post_id, user_id) values (:id, :viewer) on conflict do nothing"
                 : "delete from post_likes where post_id = :id and user_id = :viewer";
-        jdbc.sql(sql).param("id", post).param("viewer", viewer).update();
+        return jdbc.sql(sql).param("id", post).param("viewer", viewer).update() == 1;
     }
 
-    void commentLike(UUID viewer, UUID comment, boolean liked) {
+    boolean commentLike(UUID viewer, UUID comment, boolean liked) {
         String sql = liked ? "insert into comment_likes (comment_id, user_id) values (:id, :viewer) on conflict do nothing"
                 : "delete from comment_likes where comment_id = :id and user_id = :viewer";
-        jdbc.sql(sql).param("id", comment).param("viewer", viewer).update();
+        return jdbc.sql(sql).param("id", comment).param("viewer", viewer).update() == 1;
     }
 
     void bookmark(UUID viewer, UUID post, boolean saved, Instant now) {

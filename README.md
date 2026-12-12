@@ -72,6 +72,10 @@ For a followers-only post, enter a teaser intended for public display. In a sepa
 
 From a published public post, sign in with a separate verified account to comment, reply, edit, like, and save it. Reopen the post as a guest to check visible discussion and sign-in prompts. As the creator, pin a root and hide and restore a test comment. Open [Saved Posts](http://127.0.0.1:3000/saved) to see your own bookmarks. Save a discoverable premium post as a nonmember and verify that only the teaser is available. If a saved post is later withdrawn, its generic unavailable entry can still be removed. [Engagement ADR](docs/adr/0017-community-engagement.md)
 
+## Verify notifications manually
+
+Use a separate verified account to follow a test creator, then publish a test post as that creator. Open the notification bell or [Notification Center](http://127.0.0.1:3000/notifications) to see each account's own events. Mark an item read and reload to verify the unread count. Use [Notification settings](http://127.0.0.1:3000/settings/notifications) to opt into supported billing emails. The isolated Stripe adapter tests verify delivery through [test Mailpit](http://127.0.0.1:8325). The default Compose runtime uses [its own Mailpit](http://127.0.0.1:8025). [Notification ADR](docs/adr/0018-notifications-outbox.md)
+
 ## Verify the Media Library
 
 Sign in as a verified creator and open [Media Library](http://127.0.0.1:3000/studio/media). Upload a supported image or a short audio or video file and confirm it appears with its byte size. Open a post draft, select the uploaded asset and save the attachment. Preview privately, then publish the post and open it as a visitor. For a followers-only post, use a separate account to verify that the attachment appears after following and is removed after unfollowing.
@@ -82,7 +86,7 @@ Uploads use the same-origin Nginx or Vite proxy. Nginx permits up to 251 MiB for
 
 Open [Studio Monetization](http://127.0.0.1:3000/studio/monetization) as an eligible creator. With the default configuration it reports Stripe unavailable. To connect a Sandbox account, configure the ignored runtime environment file, authenticate Stripe CLI to the intended Sandbox, and forward Connect events. Use Stripe-hosted onboarding and review the payment and payout indicators independently after returning to CreatorHub. [Connect setup and smoke test](docs/payments.md#sandbox-setup-and-smoke-test)
 
-Sandbox checkout is a separate opt-in. It supports eligible Poland Sandbox creators with published monthly or yearly PLN offers. Start the matched platform webhook listener and set the trusted frontend URL before testing. The same standalone Java and Vite workflow can use Sandbox Checkout by setting the backend properties in the ignored environment and forwarding webhooks to port `8081`. [Sandbox Checkout setup and recovery](docs/payments.md#sandbox-checkout-and-initial-payment)
+Sandbox checkout is a separate opt-in. It supports eligible Poland Sandbox creators with published monthly or yearly PLN or USD offers. Start the matched platform webhook listener and set the trusted frontend URL before testing. The same standalone Java and Vite workflow can use Sandbox Checkout by setting the backend properties in the ignored environment and forwarding webhooks to port `8081`. [Sandbox Checkout setup and recovery](docs/payments.md#sandbox-checkout-and-initial-payment)
 
 Subscribers can manage their current Stripe memberships in [Purchased memberships](http://127.0.0.1:3000/settings/memberships) and review [payment history](http://127.0.0.1:3000/settings/payments). Set a dedicated Sandbox Billing Portal configuration and enable scheduled reconciliation only in environments that can use the matching Stripe Sandbox. [Lifecycle setup](docs/payments.md#subscription-lifecycle)
 

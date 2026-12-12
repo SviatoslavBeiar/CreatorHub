@@ -128,7 +128,8 @@ class InitialPaymentStripe {
             return new PaymentEvidence(session.getId(), ended ? "FAILED" : "PROCESSING", expires, subscriptionIdentity, null);
         }
         PaymentEvidence.Payment payment = validatePayment(client, attempt, invoice);
-        return new PaymentEvidence(session.getId(), "PAYMENT_CONFIRMED", expires, subscriptionIdentity, payment);
+        return new PaymentEvidence(session.getId(), "PAYMENT_CONFIRMED", expires, subscriptionIdentity, payment,
+                subscription.getTestClock() != null || invoice.getTestClock() != null);
     }
 
     private static void validateSubscription(PaymentStore.Attempt attempt, Session session, Subscription subscription) {
@@ -219,9 +220,8 @@ class InitialPaymentStripe {
             require(Boolean.FALSE.equals(applicationFee.getLivemode()) && charge.getApplicationFee().equals(applicationFee.getId())
                     && attempt.destination().equals(applicationFee.getAccount())
                     && (charge.getId().equals(applicationFee.getOriginatingTransaction())
-                        || applicationFee.getOriginatingTransaction() == null && charge.getId().equals(applicationFee.getCharge()))
-                    && currency(applicationFee.getCurrency(), attempt.currency()));
-            fee = applicationFee.getAmount();
+                        || applicationFee.getOriginatingTransaction() == null && charge.getId().equals(applicationFee.getCharge())));
+            fee = feeInPresentmentCurrency(attempt.currency(), fee, applicationFee.getCurrency(), applicationFee.getAmount());
         }
         require(fee == null || feeMatches(attempt.amount(), attempt.feePercent(), fee));
         Long paidAt = payment.getStatusTransitions() == null ? null : payment.getStatusTransitions().getPaidAt();
@@ -236,6 +236,14 @@ class InitialPaymentStripe {
     }
 
     record VerifiedPayment(PaymentEvidence.Payment payment, FinancialValidity validity) { }
+
+    static Long feeInPresentmentCurrency(String currency, Long chargeFee, String feeCurrency, Long settlementFee) {
+        require(settlementFee != null && settlementFee >= 0);
+        if (currency(feeCurrency, currency)) return settlementFee;
+        // The linked fee can be in PLN settlement units. The Charge amount, when provided, is in USD.
+        require("USD".equals(currency) && "pln".equals(feeCurrency));
+        return chargeFee;
+    }
 
     private static boolean price(PaymentStore.Attempt attempt, Price value) {
         return value != null && attempt.price().equals(value.getId()) && Boolean.FALSE.equals(value.getLivemode())

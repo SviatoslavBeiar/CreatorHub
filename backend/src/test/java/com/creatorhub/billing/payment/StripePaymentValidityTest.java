@@ -15,6 +15,7 @@ class StripePaymentValidityTest {
     void distinguishesPartialRefundFullRefundAndIndependentTransferReversal() {
         var charge = charge();
         var transfer = new Transfer();
+        transfer.setCurrency("pln");
         transfer.setReversed(false);
         transfer.setAmountReversed(0L);
         assertThat(StripePaymentValidity.adjustment(charge, transfer, 500L)).isEqualTo(FinancialValidity.VALID);
@@ -29,6 +30,22 @@ class StripePaymentValidityTest {
         assertThat(StripePaymentValidity.adjustment(charge, transfer, 500L)).isEqualTo(FinancialValidity.REFUNDED);
 
         assertThat(StripePaymentValidity.adjustment(charge(), null, 500L)).isEqualTo(FinancialValidity.UNKNOWN);
+    }
+
+    @Test
+    void doesNotCompareTransferReversalsWithRefundsInADifferentCurrency() {
+        var charge = charge();
+        charge.setCurrency("usd");
+        charge.setAmountRefunded(100L);
+        var transfer = new Transfer();
+        transfer.setCurrency("pln");
+        transfer.setAmountReversed(0L);
+        transfer.setReversed(false);
+        assertThat(StripePaymentValidity.adjustment(charge, transfer, 1_000)).isEqualTo(FinancialValidity.PARTIALLY_REFUNDED);
+        transfer.setAmountReversed(60L);
+        assertThat(StripePaymentValidity.adjustment(charge, transfer, 1_000)).isEqualTo(FinancialValidity.UNKNOWN);
+        transfer.setReversed(true);
+        assertThat(StripePaymentValidity.adjustment(charge, transfer, 1_000)).isEqualTo(FinancialValidity.REVERSED);
     }
 
     @Test
@@ -59,6 +76,7 @@ class StripePaymentValidityTest {
     private static Charge charge() {
         var charge = new Charge();
         charge.setId("ch_fixture");
+        charge.setCurrency("pln");
         charge.setDisputed(false);
         charge.setRefunded(false);
         charge.setAmountRefunded(0L);
