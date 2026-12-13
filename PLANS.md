@@ -203,6 +203,21 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - The signed-in owner verified the live PLN analytics dashboard and received download events for revenue, tier and engagement CSVs. The isolated analytics journey verified parsed CSV data and account switching.
 - The deployed administrator session opened Administration, User management, account details, populated Audit logs and the authorized moderation workspace. A non-staff creator was denied. Verified the shared typography, light and dark themes, and document widths of 360, 390, 768 and 1440 CSS pixels without document overflow. The small account table scrolled within its keyboard-focusable region. The mobile drawer showed visible focus, closed on Escape and restored focus to Navigation. No unexpected console errors, rendering alerts or staff writes were observed. Cropped evidence without account data is in the ignored `.local/phase17-visuals/after` directory. The frontend and backend health URLs returned HTTP 200 after verification.
 
+## Phase 20. Performance optimization (passed)
+
+- Milestone A started from GitHub main at `d803270` after CI run [49031290092](https://github.com/SviatoslavBeiar/CreatorHub/actions/runs/49031290092) passed backend, frontend and Compose. Local branch `feature/phase-20-performance` starts at that commit.
+- Recovered the Phase 20 branch, isolated stack, agent edits and raw artifacts after interruption. The database, object storage, signing keys and ports are dedicated to this project. Liquibase and same-origin health passed.
+- Milestone A recovered 80 measured Chrome navigations and completed three k6 runs per endpoint for 16 endpoints with no failed requests. The fixtures include 600 creators, 67,882 follows, 4,912 posts and 1,400 synthetic financial receipts. The baseline and fixture snapshots are under ignored `.local/phase20/` and `.local/phase20-browser/`.
+- Milestone B confirmed repeated follower aggregation, avoidable Hibernate account loads, duplicate analytics payment-fact work, eager workspace code and uncompressed JavaScript and CSS. Stored the baseline 40-second Java Flight Recording and two media trials. The initial resource sample and independent synthetic analytics and CSV checks passed.
+- Milestone C implemented indexed discovery aggregation, targeted account status and role reads, shared analytics payment-fact work, workspace route splitting and gzip for static assets. Added focused regression cases.
+- Milestone D rebuilt both isolated images and completed the comparisons. The browser comparison completed 80 optimized navigations without unexpected page or HTTP errors. The isolated backend matched seven complete discovery responses and three analytics CSVs byte for byte. Its PLN analytics matched independent SQL totals. Of the 101,097 baseline and 108,957 optimized API requests, none failed. Follower-ranked discovery P95 fell from 384.19 to 26.77 ms. Both JVM profiles and all four media trials were captured.
+- Recovered Maven verification with 222 passed and the production JAR built. Maven used a hash-verified backend source copy under `.local/phase20/verify/` so Playwright could compile independently. Frontend type checking, ESLint, formatting and the production build passed. The first Playwright pass recorded 15 passed and two failures at the initial publish step. Fresh isolated startup, Liquibase and Hibernate validation passed.
+- The matched media comparison used optimized, baseline and optimized images in that order. The original broad slowdown did not recur, and every measured media response matched expected bytes and status. The final Vitest run passed all 158 tests. Both targeted Playwright reruns passed on a fresh isolated stack, bringing the total to 17 distinct passing journeys.
+- Milestone E promoted the tested images to `creatorhub-runtime`. Backend, frontend origin, PostgreSQL, private storage and Mailpit passed health checks. Twenty-three populated data groups, three currency-separated totals, all 20 Liquibase entries, the environment and mounts matched before and after deployment. Live discovery, storefronts, offers, feeds, premium access, subscriber notifications and staff workspaces passed.
+- The signed-in creator owner verified the live 30-day PLN Analytics dashboard and downloaded all three CSV reports. The exports parsed as 30 daily revenue rows, one membership-tier row and one engagement row. Gross collections and payment counts matched across revenue and tier CSVs. The runtime remained healthy and running. Phase 20 passed on the local deployment.
+- Performance implementation and evidence are in `3597700`. The [Git workflow](AGENTS.md#git-workflow) applies starting with the next development phase. The Phase 20 integration step is review of the branch pull request and its backend, frontend and Compose CI checks before any authorized merge.
+- [Performance methodology and results](docs/performance.md)
+
 ## Later. Refunds, disputes and payouts
 
 Implement refund, dispute, transfer reversal and payout reconciliation. Confirm financial responsibilities before real payments. [Payments design](docs/payments.md)
@@ -214,8 +229,8 @@ Add operational alerts, data retention, and backup and restore checks before lau
 ## Remaining release order
 
 1. Phase 17 product design and usability passed.
-2. Phases 18–19 cover the security audit and final testing.
-3. Phase 20 addresses performance issues established by measurement.
+2. Phase 20 performance optimization passed.
+3. Phases 18–19 remain deferred and cover the security audit and final testing.
 4. Deferred Phase 16 extends the existing staff workspaces and moderation capabilities.
 5. Phase 21 documents reproducible local deployment.
 6. Release v1.0.0.

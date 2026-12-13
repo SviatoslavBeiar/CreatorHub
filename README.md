@@ -166,9 +166,13 @@ bash scripts/verify-compose.sh
 
 The original CI job generated JWT keys but omitted the credentials file that both SeaweedFS and Spring Boot load. The local runtime already had that file from setup. The smoke script creates its own ignored file, JWT key directory, PostgreSQL password and Compose project on each run. Compose validates the configuration, waits for service health, and checks the frontend, same-origin API, Mailpit and S3 bucket privacy. On failure it prints bounded service logs. It removes its temporary files and disposable project volumes on exit.
 
+### Local performance benchmark
+
+The Phase 20 scripts run bounded HTTP, PostgreSQL, Chrome, JVM and media measurements in a dedicated Compose project with synthetic fixtures. Results and generated credentials stay under the ignored `.local/` directory. [Benchmark setup and comparison](docs/performance.md)
+
 ## Design and roadmap
 
-The [frontend design guide](docs/frontend-design.md) covers the shared theme, workspace navigation, responsive behavior and browser checks. Phase 17 follows the completed analytics milestone. Full administration and moderation is deferred until the end of the roadmap.
+Phase 20 follows the Phase 17 redesign and focuses on measured performance. Full administration and moderation and the Phases 18–19 audits and final testing are deferred. [Frontend design guide](docs/frontend-design.md) · [Roadmap](PLANS.md)
 
 - [Architecture](docs/architecture.md) and [decisions](docs/adr/)
 - [Database](docs/database.md) and [security](docs/security.md)

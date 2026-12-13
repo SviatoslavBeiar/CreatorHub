@@ -239,6 +239,7 @@ afterEach(() => {
 
 it('navigates through Creator Studio and shows separate currency metrics and accessible real charts', async () => {
   const { router } = mount(() => Response.json(overview()), '/studio/profile');
+  await vi.dynamicImportSettled();
   const nav = await screen.findByRole('navigation', { name: 'Creator Studio' });
   const link = within(nav).getByRole('link', { name: 'Analytics' });
   expect(link.getAttribute('href')).toBe('/studio/analytics');

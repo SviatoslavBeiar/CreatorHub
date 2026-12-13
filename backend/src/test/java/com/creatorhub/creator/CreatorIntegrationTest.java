@@ -288,6 +288,40 @@ class CreatorIntegrationTest {
         authenticated(get(FOLLOWING), bob).andExpect(jsonPath("$.total").value(1));
     }
 
+    @Test
+    void followerRankingKeepsEligibleCountsAndStableFilteredPages() throws Exception {
+        published("ava", "Ranking Studio A", "technology");
+        published("bea", "Ranking Studio B", "technology");
+        Account zeroFollowers = published("cya", "Ranking Studio C", "technology");
+        published("outside", "Ranking Studio D", "education");
+        Account expired = account("expired", "ACTIVE");
+        Account suspended = account("suspended", "ACTIVE");
+        Account banned = account("banned", "BANNED");
+        jdbc.sql("""
+                update users set status = 'SUSPENDED', suspended_until = now() + case
+                    when id = :expired then interval '-1 day' else interval '1 day' end
+                where id in (:expired, :suspended)
+                """).param("expired", expired.id()).param("suspended", suspended.id()).update();
+        jdbc.sql("""
+                insert into creator_follows (creator_id, follower_user_id)
+                select c.id, f.follower_id from creator_profiles c join (values
+                    ('ava', :expired), ('ava', :suspended), ('ava', :banned), ('bea', :active)
+                ) f(slug, follower_id) on f.slug = c.slug
+                """).param("expired", expired.id()).param("suspended", suspended.id())
+                .param("banned", banned.id()).param("active", zeroFollowers.id()).update();
+
+        mvc.perform(get(API).param("sort", "followers").param("q", "ranking studio")
+                        .param("category", "technology").param("size", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items[0].slug").value("ava")).andExpect(jsonPath("$.items[0].followerCount").value(1))
+                .andExpect(jsonPath("$.items[1].slug").value("bea")).andExpect(jsonPath("$.items[1].followerCount").value(1));
+        mvc.perform(get(API).param("sort", "followers").param("q", "ranking studio")
+                        .param("category", "technology").param("size", "2").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].slug").value("cya")).andExpect(jsonPath("$.items[0].followerCount").value(0));
+    }
+
     private Account published(String slug, String name, String category) throws Exception {
         Account account = account(slug, "ACTIVE");
         onboard(account, details(slug, name, "Independent creator biography", category)).andExpect(status().isCreated());

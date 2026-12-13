@@ -13,9 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -45,6 +48,24 @@ public class UserAccounts {
 
     public Optional<Account> findById(UUID id) {
         return users.findById(id).map(this::snapshot);
+    }
+
+    public Optional<Set<GlobalRole>> activeRoles(UUID id) {
+        var rows = users.activeRoles(id, databaseNow());
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(rows.stream().map(UserRepository.ActiveRole::getRole)
+                .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet()));
+    }
+
+    public boolean isActive(UUID id) {
+        return users.isActive(id, databaseNow());
+    }
+
+    private Instant databaseNow() {
+        // PostgreSQL stores suspension deadlines with microsecond precision.
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

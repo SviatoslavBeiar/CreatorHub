@@ -2,7 +2,6 @@ package com.creatorhub.auth.security;
 
 import com.creatorhub.auth.AuthSessions;
 import com.creatorhub.user.UserAccounts;
-import com.creatorhub.user.UserStatus;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
@@ -30,12 +29,12 @@ public class AccessIdentity implements Converter<Jwt, AbstractAuthenticationToke
     public AbstractAuthenticationToken convert(Jwt jwt) {
         UUID userId = UUID.fromString(jwt.getSubject());
         UUID sessionId = UUID.fromString(jwt.getClaimAsString("sid"));
-        var account = accounts.findById(userId).filter(user -> user.status() == UserStatus.ACTIVE)
+        var roles = accounts.activeRoles(userId)
                 .orElseThrow(() -> new OAuth2AuthenticationException("invalid_token"));
         if (!sessions.active(userId, sessionId)) {
             throw new OAuth2AuthenticationException("invalid_token");
         }
-        var direct = account.roles().stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.name())).toList();
+        var direct = roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.name())).toList();
         return new JwtAuthenticationToken(jwt, hierarchy.getReachableGrantedAuthorities(direct));
     }
 }

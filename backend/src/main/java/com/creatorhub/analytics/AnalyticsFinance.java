@@ -7,9 +7,9 @@ import java.math.BigInteger;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -78,25 +78,37 @@ class AnalyticsFinance {
         this.jdbc = jdbc;
     }
 
-    List<CollectionTotal> collections(UUID creator, String platform, Period period, Instant at) {
+    CollectionSnapshot collections(UUID creator, String platform, Period period, Instant at) {
         return bindings(COLLECTIONS + """
-                SELECT currency, tier_id, bucket, sum(amount_minor) AS gross, sum(application_fee_minor) AS fees,
-                    count(*) AS payments, count(*) FILTER (WHERE NOT initial) AS renewals,
-                    count(*) FILTER (WHERE initial AND sequence = 1) AS first_members,
-                    count(*) FILTER (WHERE application_fee_minor IS NULL) AS missing_fees
-                FROM selected GROUP BY GROUPING SETS ((currency), (currency,tier_id), (currency,bucket))
+                , totals AS (
+                    SELECT currency, tier_id, bucket, sum(amount_minor) AS gross, sum(application_fee_minor) AS fees,
+                        count(*) AS payments, count(*) FILTER (WHERE NOT initial) AS renewals,
+                        count(*) FILTER (WHERE initial AND sequence = 1) AS first_members,
+                        count(*) FILTER (WHERE application_fee_minor IS NULL) AS missing_fees
+                    FROM selected GROUP BY GROUPING SETS ((currency), (currency,tier_id), (currency,bucket))
+                ), availability AS (
+                    SELECT EXISTS (SELECT 1 FROM counted WHERE paid_at >= :lower
+                        AND (provider_test_clock IS NULL OR provider_test_clock = false
+                            AND (facts_per_invoice > 1 OR facts_per_charge > 1))) AS incomplete
+                )
+                SELECT totals.*, availability.incomplete FROM availability LEFT JOIN totals ON true
                 """, creator, platform, period, at)
-                .query((row, ignored) -> new CollectionTotal(row.getString("currency"), row.getObject("tier_id", UUID.class),
-                        row.getObject("bucket", Integer.class), amount(row,"gross"),
-                        row.getLong("missing_fees") == 0 ? amount(row,"fees") : null,
-                        row.getLong("payments"), row.getLong("renewals"), row.getLong("first_members"))).list();
-    }
-
-    boolean incompleteCollections(UUID creator, String platform, Period period, Instant at) {
-        return bindings(COLLECTIONS + """
-                SELECT EXISTS (SELECT 1 FROM counted WHERE paid_at >= :lower
-                    AND (provider_test_clock IS NULL OR provider_test_clock = false AND (facts_per_invoice > 1 OR facts_per_charge > 1)))
-                """, creator, platform, period, at).query(Boolean.class).single();
+                .query(result -> {
+                    // The availability row is present even when no collection was eligible.
+                    result.next();
+                    boolean incomplete = result.getBoolean("incomplete");
+                    List<CollectionTotal> totals = new ArrayList<>();
+                    do {
+                        String currency = result.getString("currency");
+                        if (currency != null) {
+                            totals.add(new CollectionTotal(currency, result.getObject("tier_id", UUID.class),
+                                    result.getObject("bucket", Integer.class), amount(result, "gross"),
+                                    result.getLong("missing_fees") == 0 ? amount(result, "fees") : null,
+                                    result.getLong("payments"), result.getLong("renewals"), result.getLong("first_members")));
+                        }
+                    } while (result.next());
+                    return new CollectionSnapshot(List.copyOf(totals), incomplete);
+                });
     }
 
     Observations observations(UUID creator, String platform, Period period, Instant at, Instant freshAfter) {
@@ -184,6 +196,8 @@ class AnalyticsFinance {
 
     record CollectionTotal(String currency, UUID tierId, Integer bucket, BigInteger gross, BigInteger fees,
                            long payments, long renewals, long newPaidMembers) { }
+
+    record CollectionSnapshot(List<CollectionTotal> totals, boolean incomplete) { }
 
     record Observations(long expiredAccess, long paymentProblems, long endedMemberships,
                         Instant oldestLifecycleObservationAt, boolean stale) { }

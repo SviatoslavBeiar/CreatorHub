@@ -38,7 +38,6 @@ import com.creatorhub.shared.exception.ApiProblem;
 import com.creatorhub.shared.outbox.DomainOutbox;
 import com.creatorhub.shared.outbox.DomainOutbox.Kind;
 import com.creatorhub.user.UserAccounts;
-import com.creatorhub.user.UserStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -330,9 +329,7 @@ class PostService {
     }
 
     private boolean eligibleViewer(UUID id, UUID session) {
-        return session != null && accounts.findById(id)
-                .filter(account -> account.status() == UserStatus.ACTIVE).isPresent()
-                && sessions.active(id, session);
+        return session != null && accounts.isActive(id) && sessions.active(id, session);
     }
 
     private UUID owner(Jwt jwt) {

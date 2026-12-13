@@ -30,6 +30,7 @@ import {
 } from '@/features/creator/creator-validation';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
+import './creator-studio.css';
 
 export function BecomeCreatorPage() {
   const { state, store } = useAuth();
