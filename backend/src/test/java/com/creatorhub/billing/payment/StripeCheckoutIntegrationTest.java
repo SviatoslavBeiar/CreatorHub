@@ -254,6 +254,14 @@ class StripeCheckoutIntegrationTest {
                 .andExpect(jsonPath("$.revenue[0].grossMinor").value("0"))
                 .andExpect(jsonPath("$.members.newPaidMembers").value(0))
                 .andExpect(jsonPath("$.members.active").value(0));
+
+        jdbc.sql("update stripe_invoices set provider_test_clock = null, financial_validity = 'UNKNOWN' where stripe_invoice_id=?")
+                .param(coverage.payment().invoiceId()).update();
+        analytics(fixture.creator(), "/overview").andExpect(status().isOk())
+                .andExpect(jsonPath("$.financialHistoryStatus").value("PARTIAL"))
+                .andExpect(jsonPath("$.revenue[0].grossMinor").value("0"))
+                .andExpect(jsonPath("$.revenue[0].payments").value(0))
+                .andExpect(jsonPath("$.members.newPaidMembers").value(0));
     }
 
     @Test

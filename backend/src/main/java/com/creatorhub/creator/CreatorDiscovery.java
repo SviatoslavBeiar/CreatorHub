@@ -27,6 +27,35 @@ class CreatorDiscovery {
             where %s
             """.formatted(CreatorVisibility.activeAccount("follower"));
     private static final String COUNT_COLUMN = "(select count(*) " + ACTIVE_FOLLOWERS + " and f.creator_id = c.id) as follower_count";
+    private static final String FOLLOWER_TOTALS = """
+            follower_totals as (
+                select f.creator_id, count(*) as follower_count
+                from creator_follows f join users follower on follower.id = f.follower_user_id
+                where f.creator_id = any(array(select id from %s)) and %s
+                group by f.creator_id
+            )
+            """;
+    private static final String FOLLOWER_RANKED_PAGE = """
+            with candidates as materialized (
+                select c.id, c.slug %s
+            ), %s, page as (
+                select c.id, c.slug, coalesce(f.follower_count, 0) as follower_count
+                from candidates c left join follower_totals f on f.creator_id = c.id
+                order by follower_count desc, c.slug, c.id limit :size offset :offset
+            )
+            select %s, p.follower_count
+            from page p join creator_profiles c on c.id = p.id
+            order by p.follower_count desc, p.slug, p.id
+            """;
+    private static final String SORTED_PAGE = """
+            with page as materialized (
+                select c.id, c.slug, %1$s as sort_key %2$s
+                order by sort_key %3$s, c.slug, c.id limit :size offset :offset
+            ), %4$s
+            select %5$s, coalesce(f.follower_count, 0) as follower_count
+            from page p join creator_profiles c on c.id = p.id left join follower_totals f on f.creator_id = p.id
+            order by p.sort_key %3$s, p.slug, p.id
+            """;
 
     private final JdbcClient jdbc;
     private final CreatorStorage storage;
@@ -85,21 +114,30 @@ class CreatorDiscovery {
                     """);
             parameters.put("follower", follower);
         }
-        String order = switch (sort) {
-            case "recent" -> "c.published_at desc, ";
-            case "name" -> "lower(c.display_name collate pg_catalog.pg_unicode_fast), ";
-            case "followers" -> "follower_count desc, ";
+        // Name and recency order allow the follower counts to be scoped to the page.
+        String pageQuery = switch (sort) {
+            case "recent" -> sortedPageQuery(source, "c.published_at", "desc");
+            case "name" -> sortedPageQuery(source, "lower(c.display_name collate pg_catalog.pg_unicode_fast)", "asc");
+            case "followers" -> FOLLOWER_RANKED_PAGE.formatted(source, followerTotals("candidates"),
+                    CreatorStorage.PROFILE_COLUMNS);
             default -> throw CreatorProblems.invalid("Choose a supported creator sort order.");
         };
         long total = jdbc.sql("select count(*) " + source).params(parameters).query(Long.class).single();
-        List<View> results = jdbc.sql("select " + CreatorStorage.PROFILE_COLUMNS + "," + COUNT_COLUMN + " "
-                        + source + " order by " + order + "c.slug, c.id limit :size offset :offset")
+        List<View> results = jdbc.sql(pageQuery)
                 .params(parameters).param("size", size).param("offset", (long) page * size)
                 .query((row, index) -> new View(CreatorStorage.profile(row), row.getLong("follower_count"))).list();
         Map<UUID, List<Category>> categories = storage.categoriesFor(results.stream().map(result -> result.profile().id()).toList());
         List<CreatorSummary> items = results.stream().map(result -> CreatorSummary.from(result.profile(),
                 categories.getOrDefault(result.profile().id(), List.of()), result.followers())).toList();
         return new Page(items, page, size, total);
+    }
+
+    private static String sortedPageQuery(StringBuilder source, String sortKey, String direction) {
+        return SORTED_PAGE.formatted(sortKey, source, direction, followerTotals("page"), CreatorStorage.PROFILE_COLUMNS);
+    }
+
+    private static String followerTotals(String source) {
+        return FOLLOWER_TOTALS.formatted(source, CreatorVisibility.activeAccount("follower"));
     }
 
     long followerCount(UUID creator, Instant now) {

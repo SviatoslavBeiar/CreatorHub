@@ -66,11 +66,12 @@ class CreatorAnalytics {
         var currencies = new TreeSet<>(catalog);
         var coverage = entitlements.creatorCoverage(creator, at);
         coverage.forEach(row -> currencies.add(row.currency()));
-        var collections = finance.collections(creator, scope, range, at);
+        var collectionSnapshot = finance.collections(creator, scope, range, at);
+        var collections = collectionSnapshot.totals();
         collections.forEach(row -> currencies.add(row.currency()));
         var observations = finance.observations(creator, scope, range, at, entitlements.freshnessCutoff(at));
         Availability historyStatus = !historyAvailable ? Availability.UNAVAILABLE
-                : finance.incompleteCollections(creator, scope, range, at) ? Availability.PARTIAL : Availability.CURRENT;
+                : collectionSnapshot.incomplete() ? Availability.PARTIAL : Availability.CURRENT;
         Availability snapshotStatus = !entitlements.currentCoverageAvailable() ? Availability.UNAVAILABLE
                 : observations.stale() ? Availability.PARTIAL : Availability.CURRENT;
 

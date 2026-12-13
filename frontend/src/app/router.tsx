@@ -3,15 +3,6 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 import { WorkspaceRoutes } from '@/features/admin/workspace-routes';
 import { GuestRoutes, ProtectedRoutes } from '@/features/auth/auth-routes';
 import { ProfileSkeleton } from '@/features/profile/profile-ui';
-import {
-  DashboardPage,
-  SecurityPage,
-  SessionsPage,
-} from '@/pages/account-pages';
-import { AdminAuditPage } from '@/pages/admin-audit-page';
-import { AdminOverviewPage } from '@/pages/admin-overview-page';
-import { AdminUserPage } from '@/pages/admin-user-page';
-import { AdminUsersPage } from '@/pages/admin-users-page';
 import { ApplicationErrorPage } from '@/pages/application-error-page';
 import {
   ForgotPasswordPage,
@@ -25,26 +16,11 @@ import {
   CreatorDiscoveryPage,
   FollowingPage,
 } from '@/pages/creator-discovery-pages';
-import {
-  BecomeCreatorPage,
-  CreatorOnboardingPage,
-} from '@/pages/creator-onboarding-pages';
-import {
-  CreatorStudioPage,
-  CreatorStudioPreviewPage,
-  CreatorStudioProfilePage,
-  CreatorStudioRoutes,
-} from '@/pages/creator-studio-pages';
 import { DiscoverPeoplePage } from '@/pages/discover-people-page';
 import { LandingPage } from '@/pages/landing-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { PersonalProfilePage, PublicProfilePage } from '@/pages/profile-pages';
 import { PublicCreatorPage } from '@/pages/public-creator-page';
-import {
-  AccountSettingsPage,
-  PrivacySettingsPage,
-  ProfileSettingsPage,
-} from '@/pages/profile-settings-pages';
 
 export const routes: RouteObject[] = [
   {
@@ -58,7 +34,13 @@ export const routes: RouteObject[] = [
       { path: 'reset-password', element: <ResetPasswordPage /> },
       { path: 'u/:username', element: <PublicProfilePage /> },
       { path: 'discover', element: <DiscoverPeoplePage /> },
-      { path: 'become-a-creator', element: <BecomeCreatorPage /> },
+      {
+        path: 'become-a-creator',
+        lazy: async () => ({
+          Component: (await import('@/pages/creator-onboarding-pages'))
+            .BecomeCreatorPage,
+        }),
+      },
       { path: 'c/:slug', element: <PublicCreatorPage /> },
       {
         path: 'c/:creatorSlug/posts',
@@ -85,9 +67,20 @@ export const routes: RouteObject[] = [
       {
         element: <ProtectedRoutes />,
         children: [
-          { path: 'dashboard', element: <DashboardPage /> },
+          {
+            path: 'dashboard',
+            lazy: async () => ({
+              Component: (await import('@/pages/account-pages')).DashboardPage,
+            }),
+          },
           { path: 'profile', element: <PersonalProfilePage /> },
-          { path: 'creator/onboarding', element: <CreatorOnboardingPage /> },
+          {
+            path: 'creator/onboarding',
+            lazy: async () => ({
+              Component: (await import('@/pages/creator-onboarding-pages'))
+                .CreatorOnboardingPage,
+            }),
+          },
           { path: 'following', element: <FollowingPage /> },
           {
             path: 'notifications',
@@ -117,11 +110,39 @@ export const routes: RouteObject[] = [
                 .FollowingFeedPage,
             }),
           },
-          { path: 'settings/profile', element: <ProfileSettingsPage /> },
-          { path: 'settings/privacy', element: <PrivacySettingsPage /> },
-          { path: 'settings/account', element: <AccountSettingsPage /> },
-          { path: 'settings/security', element: <SecurityPage /> },
-          { path: 'settings/sessions', element: <SessionsPage /> },
+          {
+            path: 'settings/profile',
+            lazy: async () => ({
+              Component: (await import('@/pages/profile-settings-pages'))
+                .ProfileSettingsPage,
+            }),
+          },
+          {
+            path: 'settings/privacy',
+            lazy: async () => ({
+              Component: (await import('@/pages/profile-settings-pages'))
+                .PrivacySettingsPage,
+            }),
+          },
+          {
+            path: 'settings/account',
+            lazy: async () => ({
+              Component: (await import('@/pages/profile-settings-pages'))
+                .AccountSettingsPage,
+            }),
+          },
+          {
+            path: 'settings/security',
+            lazy: async () => ({
+              Component: (await import('@/pages/account-pages')).SecurityPage,
+            }),
+          },
+          {
+            path: 'settings/sessions',
+            lazy: async () => ({
+              Component: (await import('@/pages/account-pages')).SessionsPage,
+            }),
+          },
           {
             path: 'settings/payments',
             lazy: async () => ({
@@ -165,10 +186,25 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'studio',
-            element: <CreatorStudioRoutes />,
+            lazy: async () => ({
+              Component: (await import('@/pages/creator-studio-pages'))
+                .CreatorStudioRoutes,
+            }),
             children: [
-              { index: true, element: <CreatorStudioPage /> },
-              { path: 'profile', element: <CreatorStudioProfilePage /> },
+              {
+                index: true,
+                lazy: async () => ({
+                  Component: (await import('@/pages/creator-studio-pages'))
+                    .CreatorStudioPage,
+                }),
+              },
+              {
+                path: 'profile',
+                lazy: async () => ({
+                  Component: (await import('@/pages/creator-studio-pages'))
+                    .CreatorStudioProfilePage,
+                }),
+              },
               {
                 path: 'analytics',
                 lazy: async () => ({
@@ -176,7 +212,13 @@ export const routes: RouteObject[] = [
                     .CreatorAnalyticsPage,
                 }),
               },
-              { path: 'preview', element: <CreatorStudioPreviewPage /> },
+              {
+                path: 'preview',
+                lazy: async () => ({
+                  Component: (await import('@/pages/creator-studio-pages'))
+                    .CreatorStudioPreviewPage,
+                }),
+              },
               {
                 path: 'media',
                 lazy: async () => ({
@@ -274,13 +316,36 @@ export const routes: RouteObject[] = [
             path: 'admin',
             element: <WorkspaceRoutes workspace="admin" />,
             children: [
-              { index: true, element: <AdminOverviewPage /> },
-              { path: 'users', element: <AdminUsersPage workspace="admin" /> },
+              {
+                index: true,
+                lazy: async () => ({
+                  Component: (await import('@/pages/admin-overview-page'))
+                    .AdminOverviewPage,
+                }),
+              },
+              {
+                path: 'users',
+                lazy: async () => {
+                  const { AdminUsersPage } =
+                    await import('@/pages/admin-users-page');
+                  return { element: <AdminUsersPage workspace="admin" /> };
+                },
+              },
               {
                 path: 'users/:userId',
-                element: <AdminUserPage workspace="admin" />,
+                lazy: async () => {
+                  const { AdminUserPage } =
+                    await import('@/pages/admin-user-page');
+                  return { element: <AdminUserPage workspace="admin" /> };
+                },
               },
-              { path: 'audit-logs', element: <AdminAuditPage /> },
+              {
+                path: 'audit-logs',
+                lazy: async () => ({
+                  Component: (await import('@/pages/admin-audit-page'))
+                    .AdminAuditPage,
+                }),
+              },
             ],
           },
           {
@@ -289,11 +354,19 @@ export const routes: RouteObject[] = [
             children: [
               {
                 index: true,
-                element: <AdminUsersPage workspace="moderation" />,
+                lazy: async () => {
+                  const { AdminUsersPage } =
+                    await import('@/pages/admin-users-page');
+                  return { element: <AdminUsersPage workspace="moderation" /> };
+                },
               },
               {
                 path: 'users/:userId',
-                element: <AdminUserPage workspace="moderation" />,
+                lazy: async () => {
+                  const { AdminUserPage } =
+                    await import('@/pages/admin-user-page');
+                  return { element: <AdminUserPage workspace="moderation" /> };
+                },
               },
             ],
           },

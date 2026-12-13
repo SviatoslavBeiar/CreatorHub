@@ -1,0 +1,5 @@
+services:
+  backend:
+    environment:
+      JAVA_TOOL_OPTIONS: >-
+        -XX:StartFlightRecording=name=phase20,settings=profile,duration=40s,filename=/tmp/phase20.jfr,maxsize=64m

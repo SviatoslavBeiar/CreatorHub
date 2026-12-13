@@ -405,6 +405,27 @@ class AuthenticationFlowTest {
     }
 
     @Test
+    void bearerAccessUsesEffectiveSuspensionAndSessionWithoutRequiringProfileData() throws Exception {
+        Browser browser = browser();
+        Grant grant = login(browser, active(browser), PASSWORD);
+        var jwt = decoder.decode(grant.access());
+        UUID user = UUID.fromString(jwt.getSubject());
+        UUID session = UUID.fromString(jwt.getClaimAsString("sid"));
+        jdbc.sql("delete from user_profiles where user_id = ?").param(user).update();
+        assertThat(identity.convert(jwt).getAuthorities()).extracting("authority").containsExactly("ROLE_USER");
+
+        jdbc.sql("update users set status = 'SUSPENDED', suspended_until = now() + interval '1 hour' where id = ?")
+                .param(user).update();
+        assertUnauthorized(grant.access());
+
+        jdbc.sql("update users set suspended_until = now() - interval '1 second' where id = ?").param(user).update();
+        assertThat(identity.convert(jwt).getAuthorities()).extracting("authority").containsExactly("ROLE_USER");
+
+        jdbc.sql("update auth_sessions set revoked_at = now() where user_id = ? and id = ?").params(user, session).update();
+        assertUnauthorized(grant.access());
+    }
+
+    @Test
     void deactivationRequiresConfirmationAndPasswordAndRevokesAuthentication() throws Exception {
         Browser browser = browser();
         String email = active(browser);

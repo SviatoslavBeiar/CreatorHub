@@ -1,0 +1,13 @@
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${PERF_DEFAULT_SUBNET:-10.77.20.0/28}
+  object-storage:
+    ipam:
+      config:
+        - subnet: ${PERF_STORAGE_SUBNET:-10.77.20.16/28}

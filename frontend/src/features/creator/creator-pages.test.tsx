@@ -110,6 +110,44 @@ describe('creator routes', () => {
     ).toBe(false);
   });
 
+  it('opens the Studio preview directly with the restored creator session', async () => {
+    const fetcher = boot(
+      '/studio/preview',
+      { ...viewer, roles: ['USER', 'CREATOR'] },
+      (url) => {
+        if (url.pathname === `${root}/me`)
+          return Response.json({
+            ...page,
+            followerCount: 0,
+            publicationStatus: 'DRAFT',
+            missingFields: [],
+            createdAt: viewer.createdAt,
+            updatedAt: viewer.createdAt,
+          });
+        if (url.pathname === '/api/v1/users/me/notifications/unread-count')
+          return Response.json({ count: 0 });
+        return problem(404, 'not_found');
+      },
+    );
+
+    await screen.findByRole('heading', { name: 'Creator page preview' });
+    expect(
+      screen.getByRole('heading', { name: page.displayName }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('link', { name: 'Preview' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+    const ownerRequests = fetcher.mock.calls.filter(([url]) =>
+      url.endsWith(`${root}/me`),
+    );
+    expect(ownerRequests).toHaveLength(1);
+    expect(
+      new Headers(ownerRequests[0]?.[1]?.headers).get('Authorization'),
+    ).toBe('Bearer test-bearer');
+  });
+
   it('requires sign-in to follow a public creator', async () => {
     boot('/c/creator-fixture', null, () =>
       Response.json({ ...page, following: false, followerCount: 0 }),
