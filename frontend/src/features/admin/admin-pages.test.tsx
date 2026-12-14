@@ -16,6 +16,7 @@ import { routes } from '@/app/router';
 import type { Account } from '@/features/auth/auth-api';
 import { AuthProvider } from '@/features/auth/auth-provider';
 import { createAuthStore } from '@/features/auth/auth-store';
+import { formatMoney } from '@/features/membership/money';
 
 import type { UserDetail } from './admin-api';
 import { toLocalDateTime } from './filter-params';
@@ -124,6 +125,19 @@ afterEach(() => {
 });
 
 describe('authorization routes', () => {
+  it('keeps financial data out of a moderator session', async () => {
+    const { requests } = boot('/admin/finance', () => undefined, {
+      ...staff,
+      roles: ['USER', 'MODERATOR'],
+    });
+    await vi.dynamicImportSettled();
+    await screen.findByRole('heading', { name: 'Access denied' });
+    expect(requests('/api/v1/admin/financial-overview')).toHaveLength(0);
+    expect(
+      screen.queryByRole('link', { name: 'Financial overview' }),
+    ).toBeNull();
+  });
+
   it('keeps administration hidden for a creator who attempts to open a staff route', async () => {
     const { requests } = boot('/admin', () => undefined, {
       ...staff,
@@ -260,6 +274,137 @@ describe('authorization routes', () => {
       client.getQueriesData({ queryKey: ['workspace-data'] }),
     ).toHaveLength(0);
     expect(requests('/api/v1/auth/refresh')).toHaveLength(2);
+  });
+});
+
+describe('platform moderation and finance', () => {
+  it('filters cases and sends only a confirmed permitted content action', async () => {
+    const queue = '/api/v1/moderation/cases';
+    const id = 'a0f26c7d-b6d6-4a43-92d2-b055d68f9a7c';
+    const detail = `${queue}/${id}`;
+    const summary = {
+      id,
+      targetType: 'POST',
+      targetId,
+      ownerId: secondId,
+      assigneeId: staff.id,
+      status: 'IN_REVIEW',
+      createdAt,
+      reportCount: 1,
+      platformRestricted: false,
+    };
+    const result = () => ({
+      summary,
+      reports: { items: [], page: 0, size: 20, total: 0 },
+      actions: [],
+      allowedActions: summary.platformRestricted
+        ? ['RESTORE']
+        : ['HIDE', 'DISMISS'],
+    });
+    const { requests } = boot(
+      '/moderation/cases',
+      (url) => {
+        if (url.pathname === queue) return pageData([summary]);
+        if (url.pathname === detail) return Response.json(result());
+        if (url.pathname === `${detail}/resolve`) {
+          summary.platformRestricted = true;
+          summary.status = 'RESOLVED';
+          return Response.json(result());
+        }
+      },
+      { ...staff, roles: ['USER', 'MODERATOR'] },
+    );
+    await vi.dynamicImportSettled();
+    fireEvent.change(await screen.findByLabelText('Status'), {
+      target: { value: 'IN_REVIEW' },
+    });
+    fireEvent.change(screen.getByLabelText('Case, target, or owner ID'), {
+      target: { value: id },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await vi.dynamicImportSettled();
+    const link = await screen.findByRole('link', { name: `View case ${id}` });
+    const [request] = requests(queue).at(-1) ?? [];
+    expect(
+      new URL(request ?? '', 'http://127.0.0.1:3000').searchParams.get('query'),
+    ).toBe(id);
+    expect(
+      new URL(request ?? '', 'http://127.0.0.1:3000').searchParams.get(
+        'status',
+      ),
+    ).toBe('IN_REVIEW');
+    fireEvent.click(link);
+    await vi.dynamicImportSettled();
+    expect(screen.queryByRole('button', { name: 'Assign case' })).toBeNull();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Resolve and hide content' }),
+    );
+    const dialog = screen.getByRole('dialog', {
+      name: 'Resolve and hide content',
+    });
+    const confirm = within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: 'Resolve and hide content',
+    });
+    expect(confirm.disabled).toBe(true);
+    expect(requests(`${detail}/resolve`)).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText(/Decision reason/), {
+      target: { value: 'Violation was confirmed.' },
+    });
+    fireEvent.click(confirm);
+    await screen.findByText('Hidden by platform moderation');
+    expect(
+      screen.getByRole('button', { name: 'Restore content' }),
+    ).toBeTruthy();
+    const [, write] = requests(`${detail}/resolve`)[0] ?? [];
+    expect(new Headers(write?.headers).get('X-XSRF-TOKEN')).toBe(
+      'test-csrf-token',
+    );
+    expect(JSON.parse(String(write?.body))).toEqual({
+      reason: 'Violation was confirmed.',
+      action: 'HIDE',
+    });
+  });
+
+  it('shows exact totals in separate currencies and missing amounts as unavailable', async () => {
+    const gross = '900719925474099313';
+    boot('/admin/finance?from=2026-01-01&to=2026-01-21', (url) => {
+      if (url.pathname !== '/api/v1/admin/financial-overview') return;
+      expect(url.searchParams.get('from')).toBe('2026-01-01');
+      expect(url.searchParams.get('to')).toBe('2026-01-21');
+      return Response.json({
+        from: '2026-01-01',
+        to: '2026-01-21',
+        availability: 'PARTIAL',
+        membershipAvailability: 'CURRENT',
+        currencies: [
+          {
+            currency: 'PLN',
+            grossMinor: gross,
+            payments: 8,
+            activePaidMemberships: 3,
+          },
+          {
+            currency: 'USD',
+            grossMinor: '2500',
+            platformFeesMinor: '200',
+            afterPlatformFeesMinor: '2300',
+            payments: 1,
+            activePaidMemberships: 0,
+          },
+        ],
+      });
+    });
+    await vi.dynamicImportSettled();
+    const pln = await screen.findByRole('region', {
+      name: 'PLN financial overview',
+    });
+    const usd = screen.getByRole('region', { name: 'USD financial overview' });
+    const formatted = (amountMinor: string, currency: 'USD' | 'PLN') =>
+      formatMoney({ amountMinor, currency }).replace(/\s/gu, ' ');
+    expect(within(pln).getByText(formatted(gross, 'PLN'))).toBeTruthy();
+    expect(within(pln).getAllByText('Unavailable')).toHaveLength(2);
+    expect(within(usd).getByText(formatted('2300', 'USD'))).toBeTruthy();
+    expect(within(usd).getByText('0')).toBeTruthy();
   });
 });
 

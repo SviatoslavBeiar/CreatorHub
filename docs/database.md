@@ -297,21 +297,21 @@ Recipient-owned entries cascade on hard account deletion. Events with deliveries
 
 Analytics derives period reports from authoritative billing and engagement tables and current membership counts from the billing entitlement predicate. Receipt identity and currency are preserved. Migration `019-creator-analytics` adds a paid Checkout index keyed by creator and platform for report scoping. It also adds a timestamp default for new post likes while preserving legacy rows as undated. The date filter excludes undated likes and the report discloses their surviving count separately. Reporting creates no analytics ledger or historical backfill. [Analytics ADR](adr/0019-creator-analytics.md)
 
-## Operations (planned)
+## Reports and platform moderation
 
 ```mermaid
 erDiagram
-    users ||--o{ reports : submits
-    users o|--o{ reports : reported_user
-    posts o|--o{ reports : reported_post
-    comments o|--o{ reports : reported_comment
-    reports ||--o{ moderation_actions : actions
+    users ||--o{ content_reports : submits
+    users ||--o{ moderation_cases : owns_target
+    moderation_cases ||--o{ content_reports : groups
+    moderation_cases ||--o{ moderation_actions : records
     users ||--o{ moderation_actions : performs
 ```
 
 | Table | Owner | Target columns and access paths |
 | --- | --- | --- |
-| `reports` | `moderation` | `reporter_user_id`, exactly one of `target_user_id`, `target_post_id`, `target_comment_id`, `reason_code`, optional description, status and audit timestamps. Each target has a real FK. Index `(status, created_at, id)` for review and target lookups for repeat reports. |
-| `moderation_actions` | `moderation` | `report_id`, `actor_user_id`, `action`, `reason_code`, `occurred_at`. Index `(report_id, occurred_at, id)`. Changes to a user's status or content visibility go through the owning module. |
+| `moderation_cases` | `moderation` | Stable type and resource ID, owner, assignee, state, timestamps and resolution. A partial unique index admits one unresolved case per target. Another bounds the current restriction to one case per target. |
+| `content_reports` | `moderation` | One submission per reporter and case. Case/category and reporter-history indexes support bounded review and private history. |
+| `moderation_actions` | `moderation` | Case, actor, action, assignment history, reason and timestamp. Terminal action kinds are unique per case. |
 
-Reports and moderation actions will restrict deletion of referenced records. Analytics will read approved projections.
+Migration `020-moderation` adds these tables and the corresponding audit event types. Case target identifiers are historical references, so a deleted or unavailable resource does not remove its case. Owner, reporter and actor references are constrained account IDs. Migration `021-platform-visibility` adds a nullable `platform_hidden_at` on creator profiles, posts and comments. The flags leave existing account and publication state intact. [Moderation decisions](adr/0020-platform-moderation.md)

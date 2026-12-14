@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 import com.creatorhub.admin.AdminApi.Overview;
 import com.creatorhub.admin.AdminApi.Page;
 import com.creatorhub.admin.AdminApi.UserSummary;
+import com.creatorhub.creator.CreatorVisibility;
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -108,16 +110,36 @@ class AdminDirectory {
                 .query((row, count) -> summary(row)).optional();
     }
 
-    Overview overview(Instant now, List<AdminApi.AuditEvent> recentActivity) {
+    Overview overview(Instant now, List<AdminApi.AuditEvent> recentActivity, Long activePaidMemberships) {
         return jdbc.sql("""
-                select count(*) as total,
-                       count(*) filter (where effective = 'ACTIVE') as active,
-                       count(*) filter (where effective = 'PENDING_VERIFICATION') as pending,
-                       count(*) filter (where effective in ('SUSPENDED', 'BANNED')) as restricted
-                from (select %s as effective from users u) accounts
-                """.formatted(EFFECTIVE_STATUS)).param("now", now.atOffset(ZoneOffset.UTC))
+                with accounts as (
+                    select count(*) as total,
+                           count(*) filter (where effective = 'ACTIVE') as active,
+                           count(*) filter (where effective = 'PENDING_VERIFICATION') as pending,
+                           count(*) filter (where effective in ('SUSPENDED', 'BANNED')) as restricted
+                    from (select %s as effective from users u) statuses
+                ), published as (
+                    select c.id from creator_profiles c join users u on u.id = c.user_id
+                    where %s
+                ), cases as (
+                    select count(*) filter (where status = 'OPEN') as open,
+                        count(*) filter (where status = 'IN_REVIEW') as in_review,
+                        count(*) filter (where status = 'RESOLVED') as recently_resolved
+                    from moderation_cases
+                    where status in ('OPEN', 'IN_REVIEW')
+                        or (status = 'RESOLVED' and resolved_at >= :recent and resolved_at <= :now)
+                )
+                select accounts.*, cases.*,
+                    (select count(*) from published) as published_creators,
+                    (select count(*) from posts p join published c on c.id = p.creator_id
+                        where p.status = 'PUBLISHED' and p.platform_hidden_at is null) as published_posts
+                from accounts cross join cases
+                """.formatted(EFFECTIVE_STATUS, CreatorVisibility.published("c", "u"))).param("now", now.atOffset(ZoneOffset.UTC))
+                .param("recent", now.minus(30, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC))
                 .query((row, count) -> new Overview(row.getLong("total"), row.getLong("active"),
-                        row.getLong("pending"), row.getLong("restricted"), recentActivity)).single();
+                        row.getLong("pending"), row.getLong("restricted"), row.getLong("published_creators"),
+                        row.getLong("published_posts"), activePaidMemberships, row.getLong("open"),
+                        row.getLong("in_review"), row.getLong("recently_resolved"), recentActivity)).single();
     }
 
     private static UserSummary summary(ResultSet row) throws SQLException {

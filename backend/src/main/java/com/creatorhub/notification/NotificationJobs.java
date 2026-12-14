@@ -135,6 +135,15 @@ public class NotificationJobs {
                     return;
                 }
             }
+        } else if (kind == Kind.REPORT_RESOLVED || kind == Kind.REPORT_DISMISSED) {
+            var reporters = recipients.reportRecipients(event, fanoutSize);
+            for (UUID reporter : reporters) {
+                if (eligible(event, kind, reporter)) emit(event, kind, reporter);
+            }
+            if (reporters.size() == fanoutSize) {
+                store.advance(claim, reporters.getLast());
+                return;
+            }
         } else {
             recipients.direct(event, kind).filter(user -> eligible(event, kind, user)).ifPresent(user -> emit(event, kind, user));
         }

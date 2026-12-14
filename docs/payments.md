@@ -139,6 +139,8 @@ PLN offers have a minimum of 2.00 PLN. USD offers use a 1.00 USD application min
 
 Creator Studio analytics sums successful ordinary payments by transaction currency and payment time. Gross collections are before adjustments. Confirmed fee totals are available only when all included fees were recorded in the charge currency. Current MRR, ARR and ARPU are based on qualifying paid coverage and immutable prices. No report estimates bank payouts or calls Stripe during a request. [Analytics metric contract](adr/0019-creator-analytics.md)
 
+The administrator financial overview aggregates the same ordinary payment evidence across the configured platform account. It separates currencies and shows current qualifying memberships independently of the selected history period. Gross collections, recorded platform fees and after-fee collections describe verified payment evidence. Bank payouts and net platform profit are outside the report. [Administration and moderation](administration-moderation.md)
+
 ## Premium access after payment
 
 Committed ordinary Sandbox billing and membership transitions can enqueue private notifications. Known simulated and unknown evidence are excluded. Initial success, renewal, failure and recovery use stable local billing identities. Optional CreatorHub billing email is opt-in to reduce overlap with existing Stripe receipts. [Notification ADR](adr/0018-notifications-outbox.md)

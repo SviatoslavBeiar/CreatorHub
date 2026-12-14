@@ -11,7 +11,8 @@ public final class CreatorVisibility {
     }
 
     public static String published(String creatorAlias, String userAlias) {
-        return creatorAlias + ".publication_status = 'PUBLISHED' and " + activeAccount(userAlias);
+        return creatorAlias + ".publication_status = 'PUBLISHED' and " + creatorAlias + ".platform_hidden_at is null and "
+                + activeAccount(userAlias);
     }
 
     public static String mediaUrl(UUID id) {

@@ -17,6 +17,13 @@ function Read-QueryBlock($source, $pattern) {
 }
 
 function Read-CollectionPrefix($source) {
+    if ($source -match 'String PAYMENT_EVIDENCE =') {
+        $memberships = Read-QueryBlock $source 'String MEMBERSHIPS = """(.*?)"""'
+        $predicate = Read-QueryBlock $source 'String OWNED_MEMBERSHIPS = MEMBERSHIPS \+ "(.*?)";'
+        $facts = Read-QueryBlock $source 'String PAYMENT_EVIDENCE = """(.*?)"""'
+        $creator = Read-QueryBlock $source 'String COLLECTIONS = PAYMENT_EVIDENCE.formatted\(OWNED_MEMBERSHIPS\) \+ """(.*?)"""'
+        return "$($facts.Replace('%s', "$memberships $predicate")) $creator"
+    }
     $owned = Read-QueryBlock $source 'String OWNED_MEMBERSHIPS = """(.*?)"""'
     (Read-QueryBlock $source 'String COLLECTIONS = """(.*?)"""').Replace('%s', $owned)
 }

@@ -149,6 +149,34 @@ class PostIntegrationTest {
     }
 
     @Test
+    void platformRestrictionsComposeWithPublicReadsAndCreatorPublication() throws Exception {
+        Account owner = creator("platform-owner");
+        Account viewer = account("platform-reader");
+        publishCreator(owner);
+        JsonNode published = publish(owner, create(owner, "Restricted article", "PUBLIC", TEASER));
+        UUID id = UUID.fromString(published.path("id").asString());
+        write(put(CREATORS + "/" + owner.slug() + "/follow"), viewer, null).andExpect(status().isNoContent());
+        write(put(ENGAGEMENT + "/" + id + "/bookmark"), viewer, null).andExpect(status().isNoContent());
+        jdbc.sql("update posts set platform_hidden_at = clock_timestamp() where id = :id").param("id", id).update();
+        mvc.perform(get(publicPath(owner, published))).andExpect(status().isNotFound());
+        mvc.perform(get(timeline(owner))).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        authenticated(get(FEED), viewer).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        authenticated(get(BOOKMARKS), viewer).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].post").doesNotExist());
+        JsonNode withdrawn = read(transition(owner, published, "unpublish").andExpect(status().isOk()));
+        jdbc.sql("update posts set platform_hidden_at = null where id = :id").param("id", id).update();
+        mvc.perform(get(publicPath(owner, withdrawn))).andExpect(status().isNotFound());
+        transition(owner, withdrawn, "publish").andExpect(status().isOk());
+        mvc.perform(get(publicPath(owner, published))).andExpect(status().isOk());
+        jdbc.sql("update creator_profiles set platform_hidden_at = clock_timestamp() where user_id = :id")
+                .param("id", owner.id()).update();
+        mvc.perform(get(CREATORS).param("sort", "followers")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get(publicPath(owner, published))).andExpect(status().isNotFound());
+        authenticated(get(FEED), viewer).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
     void actualFollowUnlocksOnlyFollowerPostsAndUnfollowConcealsAgain() throws Exception {
         Account owner = creator("follow-spotlight");
         Account viewer = account("follow-reader");

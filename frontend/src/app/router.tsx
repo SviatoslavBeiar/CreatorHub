@@ -90,6 +90,13 @@ export const routes: RouteObject[] = [
             }),
           },
           {
+            path: 'reports',
+            lazy: async () => ({
+              Component: (await import('@/pages/my-reports-page'))
+                .MyReportsPage,
+            }),
+          },
+          {
             path: 'settings/notifications',
             lazy: async () => ({
               Component: (await import('@/pages/notification-pages'))
@@ -346,6 +353,13 @@ export const routes: RouteObject[] = [
                     .AdminAuditPage,
                 }),
               },
+              {
+                path: 'finance',
+                lazy: async () => ({
+                  Component: (await import('@/pages/admin-finance-page'))
+                    .AdminFinancePage,
+                }),
+              },
             ],
           },
           {
@@ -367,6 +381,20 @@ export const routes: RouteObject[] = [
                     await import('@/pages/admin-user-page');
                   return { element: <AdminUserPage workspace="moderation" /> };
                 },
+              },
+              {
+                path: 'cases',
+                lazy: async () => ({
+                  Component: (await import('@/pages/moderation-cases-page'))
+                    .ModerationCasesPage,
+                }),
+              },
+              {
+                path: 'cases/:caseId',
+                lazy: async () => ({
+                  Component: (await import('@/pages/moderation-case-page'))
+                    .ModerationCasePage,
+                }),
               },
             ],
           },

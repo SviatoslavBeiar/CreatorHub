@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -137,6 +138,18 @@ public class PaidMembershipEntitlements {
 
     public boolean currentCoverageAvailable() {
         return config.enabled() && identity.enabled() && "sandbox".equals(identity.mode());
+    }
+
+    /** Current qualifying ordinary subscriptions by purchase currency, with no subscriber identifiers. */
+    @Transactional(readOnly = true)
+    public Optional<Map<String, Long>> platformCoverage(Instant at) {
+        if (!currentCoverageAvailable()) return Optional.empty();
+        Map<String, Long> totals = new HashMap<>();
+        scope(jdbc.sql("SELECT c.currency, count(DISTINCT s.id) AS active\n"
+                + QUALIFYING_FROM.formatted("true") + " GROUP BY c.currency"), at)
+                .query((row, ignored) -> Map.entry(row.getString("currency"), row.getLong("active")))
+                .list().forEach(entry -> totals.put(entry.getKey(), entry.getValue()));
+        return Optional.of(Map.copyOf(totals));
     }
 
     public Instant freshnessCutoff(Instant at) {

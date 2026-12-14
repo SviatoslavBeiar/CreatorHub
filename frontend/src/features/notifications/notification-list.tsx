@@ -87,7 +87,8 @@ export function NotificationList({
               <Link className="text-link" onClick={onOpen} to={item.targetPath}>
                 Open
               </Link>
-            ) : (
+            ) : item.kind === 'PLATFORM_CONTENT_HIDDEN' ||
+              item.kind === 'PLATFORM_CONTENT_RESTORED' ? null : (
               <span className="muted">Resource unavailable</span>
             )}
             {(item.readAt === null || showUnreadAction) && (

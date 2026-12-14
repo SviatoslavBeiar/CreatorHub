@@ -70,7 +70,7 @@ class CreatorHubApplicationTest {
                         "008-creator-profiles", "009-membership-tiers", "010-posts", "011-advanced-media",
                         "012-stripe-connect", "013-stripe-checkout", "014-stripe-initial-payment",
                         "015-stripe-subscription-lifecycle", "016-stripe-entitlement-evidence", "017-community-engagement",
-                        "018-notifications", "019-creator-analytics");
+                        "018-notifications", "019-creator-analytics", "020-moderation", "021-platform-visibility");
         assertThat(jdbc.sql("""
                 select table_name from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'
@@ -85,7 +85,7 @@ class CreatorHubApplicationTest {
                 "stripe_initial_payments", "stripe_platform_webhook_events", "stripe_subscription_operations",
                 "stripe_invoices", "stripe_recurring_payments", "stripe_paid_periods",
                 "comments", "post_likes", "comment_likes", "post_bookmarks", "outbox_events", "notifications",
-                "notification_preferences", "notification_deliveries");
+                "notification_preferences", "notification_deliveries", "moderation_cases", "content_reports", "moderation_actions");
         assertThat(jdbc.sql("select name from roles").query(String.class).list())
                 .containsExactlyInAnyOrder("USER", "CREATOR", "MODERATOR", "ADMIN");
         assertThat(jdbc.sql("select count(*) from users").query(Long.class).single()).isZero();

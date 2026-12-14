@@ -120,6 +120,10 @@ In IntelliJ IDEA, duplicate the backend run configuration, use the same local da
 
 Open [administration](http://127.0.0.1:3000/admin), [user management](http://127.0.0.1:3000/admin/users), and the [audit log](http://127.0.0.1:3000/admin/audit-logs) as an administrator. [Account moderation](http://127.0.0.1:3000/moderation) is available to moderators and administrators. To verify the workflow manually, use a separate ordinary account, suspend it from administration, confirm its prior session is rejected, restore it, sign in again, and inspect both audit events. [Authorization contract](docs/authorization-contract.md)
 
+## Verify reporting and moderation
+
+In an isolated runtime, sign in as a regular account and report a readable post from its public detail page. Check its status in Reports. Open Moderation → Cases as authorized staff, claim the case and record a reason for a decision. Confirm restricted content is unavailable in public views, then restore it from the resolved case. The creator's publication state and audience still apply. Open Administration for operational counts and the read-only, currency-separated financial overview. [Administration and moderation](docs/administration-moderation.md)
+
 ## Run checks
 
 ```sh
@@ -172,7 +176,7 @@ The Phase 20 scripts run bounded HTTP, PostgreSQL, Chrome, JVM and media measure
 
 ## Design and roadmap
 
-Phase 20 follows the Phase 17 redesign and focuses on measured performance. Full administration and moderation and the Phases 18–19 audits and final testing are deferred. [Frontend design guide](docs/frontend-design.md) · [Roadmap](PLANS.md)
+Phase 20 follows the Phase 17 redesign and focuses on measured performance. Phase 16 adds private reporting, moderation cases, and operational and financial staff views. Phases 18 and 19 remain deferred. [Frontend design guide](docs/frontend-design.md) · [Administration and moderation](docs/administration-moderation.md) · [Roadmap](PLANS.md)
 
 - [Architecture](docs/architecture.md) and [decisions](docs/adr/)
 - [Database](docs/database.md) and [security](docs/security.md)

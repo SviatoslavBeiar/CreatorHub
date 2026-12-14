@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router';
 
 import { PublicLayout } from '@/components/public-layout';
 import { useAuth } from '@/features/auth/auth-context';
+import { ReportControl } from '@/features/moderation/report-control';
 import { visibilityText } from '@/features/profile/profile-model';
 import {
   useOwnProfile,
@@ -101,13 +102,18 @@ export function PublicProfilePage() {
                   <ProfilePresentation
                     profile={profile}
                     actions={
-                      owner && (
+                      owner ? (
                         <Link
                           className="button button-primary"
                           to="/settings/profile"
                         >
                           Edit profile
                         </Link>
+                      ) : (
+                        <ReportControl
+                          targetType="USER"
+                          targetUsername={profile.username}
+                        />
                       )
                     }
                   />

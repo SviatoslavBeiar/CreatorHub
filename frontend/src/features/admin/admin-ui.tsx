@@ -7,7 +7,7 @@ import { FeedbackMessage } from '@/components/feedback-message';
 import type { GlobalRole } from '@/features/auth/auth-api';
 import { AccessDeniedPage } from '@/pages/access-denied-page';
 import { ApiError } from '@/shared/api/problem-details';
-import { isInstant } from '@/shared/api/response-values';
+import { isInstant, isUuid } from '@/shared/api/response-values';
 
 import type { AccountStatus, AuditAction, AuditEvent, Page } from './admin-api';
 import { staffErrorMessage } from './staff-errors';
@@ -63,6 +63,12 @@ const actionNames: Record<AuditAction, string> = {
   USER_DEACTIVATED: 'Account deactivated',
   CREATOR_ONBOARDED: 'Creator onboarded',
   ACCOUNT_RESTRICTION_REVOKED: 'Restriction revoked',
+  MODERATION_CASE_ASSIGNED: 'Case assigned',
+  MODERATION_CASE_REVIEWED: 'Case review started',
+  MODERATION_CASE_RESOLVED: 'Case resolved',
+  MODERATION_CASE_DISMISSED: 'Case dismissed',
+  PLATFORM_CONTENT_HIDDEN: 'Content hidden by moderation',
+  PLATFORM_CONTENT_RESTORED: 'Content restored by moderation',
 };
 
 export function AuditActionOption({ action }: { action: AuditAction }) {
@@ -113,6 +119,15 @@ function AuditMetadata({ event }: { event: AuditEvent }) {
         ? data.revokedSessions
         : undefined,
     ],
+    [
+      'Reported target type',
+      typeof data.targetType === 'string' ? data.targetType : undefined,
+    ],
+    ['Reported target ID', isUuid(data.targetId) ? data.targetId : undefined],
+    [
+      'Assigned reviewer ID',
+      isUuid(data.assigneeId) ? data.assigneeId : undefined,
+    ],
   ] as const;
   return (
     <dl className="data-grid">
@@ -161,6 +176,16 @@ export function AuditList({
               {event.targetId}
             </Link>
           </p>
+          {isUuid(event.metadata.caseId) && (
+            <p>
+              <Link
+                className="text-link"
+                to={`/moderation/cases/${event.metadata.caseId}`}
+              >
+                View moderation case
+              </Link>
+            </p>
+          )}
           {detailed && (
             <details className="audit-details">
               <summary>Event details</summary>
@@ -177,10 +202,12 @@ export function WorkspaceData<T>({
   query,
   loading,
   children,
+  formatFailure = staffErrorMessage,
 }: {
   query: UseQueryResult<T>;
   loading: string;
   children: (data: T) => ReactNode;
+  formatFailure?: (error: unknown) => string;
 }) {
   if (query.isError) {
     if (query.error instanceof ApiError && query.error.status === 403) {
@@ -188,9 +215,7 @@ export function WorkspaceData<T>({
     }
     return (
       <section className="surface" aria-label="Request failed">
-        <FeedbackMessage error>
-          {staffErrorMessage(query.error)}
-        </FeedbackMessage>
+        <FeedbackMessage error>{formatFailure(query.error)}</FeedbackMessage>
         <Button
           className="button-outline justify-self-start"
           onClick={() => void query.refetch()}

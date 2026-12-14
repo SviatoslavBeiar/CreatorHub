@@ -110,6 +110,7 @@ class AdministrationIntegrationTest {
         var multiGrant = login(multi);
 
         mvc.perform(get(ADMIN + "/overview")).andExpect(status().isUnauthorized());
+        mvc.perform(get(ADMIN + "/financial-overview")).andExpect(status().isUnauthorized());
         mvc.perform(get(MODERATION)).andExpect(status().isUnauthorized());
         mvc.perform(get(ADMIN + "/bootstrap")).andExpect(status().isUnauthorized());
         for (Grant grant : List.of(userGrant, creatorGrant, moderatorGrant, adminGrant, multiGrant)) {
@@ -118,6 +119,7 @@ class AdministrationIntegrationTest {
         }
         for (Grant grant : List.of(userGrant, creatorGrant, moderatorGrant, multiGrant)) {
             read(ADMIN + "/overview", grant).andExpect(status().isForbidden());
+            read(ADMIN + "/financial-overview", grant).andExpect(status().isForbidden());
             read(ADMIN + "/audit-logs", grant).andExpect(status().isForbidden());
             write(put(userPath(user) + "/roles"), grant, Map.of("roles", List.of("USER", "ADMIN")))
                     .andExpect(status().isForbidden());
@@ -130,7 +132,19 @@ class AdministrationIntegrationTest {
                     .andExpect(status().isForbidden());
         }
         read(ADMIN + "/overview", adminGrant).andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(5));
+                .andExpect(jsonPath("$.total").value(5))
+                .andExpect(jsonPath("$.publishedCreators").value(0))
+                .andExpect(jsonPath("$.publishedPosts").value(0))
+                .andExpect(jsonPath("$.openCases").value(0))
+                .andExpect(jsonPath("$.inReviewCases").value(0))
+                .andExpect(jsonPath("$.recentlyResolvedCases").value(0))
+                .andExpect(jsonPath("$.activePaidMemberships").doesNotExist());
+        read(ADMIN + "/financial-overview", adminGrant).andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.membershipAvailability").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.currencies").isEmpty());
+        read(ADMIN + "/financial-overview?from=2025-01-01", adminGrant)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_date_range"));
         read(MODERATION, moderatorGrant).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(user.id().toString()));
         read(MODERATION, adminGrant).andExpect(status().isOk());
@@ -144,6 +158,43 @@ class AdministrationIntegrationTest {
         mvc.perform(security(delete(AUTH + "/sessions/" + ownedByAnother), creatorGrant))
                 .andExpect(status().isNotFound());
         read(AUTH + "/sessions", userGrant).andExpect(jsonPath("$[0].id").value(ownedByAnother));
+    }
+
+    @Test
+    void operationalOverviewCountsVisiblePublicationAndCurrentModerationWork() throws Exception {
+        Fixture admin = active("operations_admin", "ADMIN");
+        Fixture creator = active("operations_creator", "CREATOR");
+        Fixture hidden = active("operations_hidden", "CREATOR");
+        jdbc.sql("""
+                insert into creator_profiles(user_id, slug, display_name, tagline, about, publication_status,
+                    onboarding_rules_version, onboarding_accepted_at, published_at, platform_hidden_at)
+                values (?, 'operations-creator', 'Visible', 'Tagline', 'About', 'PUBLISHED', 'test', now(), now(), null),
+                       (?, 'operations-hidden', 'Hidden', 'Tagline', 'About', 'PUBLISHED', 'test', now(), now(), now())
+                """).params(creator.id(), hidden.id()).update();
+        jdbc.sql("""
+                insert into posts(creator_id, slug, title, content, status, first_published_at, published_at, platform_hidden_at)
+                select id, 'visible-post', 'Visible post', '[{}]'::jsonb, 'PUBLISHED', now(), now(), null from creator_profiles
+                union all select id, 'hidden-post', 'Hidden post', '[{}]'::jsonb, 'PUBLISHED', now(), now(), now()
+                    from creator_profiles where user_id = ?
+                """).param(creator.id()).update();
+        jdbc.sql("""
+                insert into moderation_cases(id, target_type, target_id, owner_user_id, status,
+                    assignee_user_id, created_at, resolved_at, resolution_reason)
+                values (gen_random_uuid(), 'USER', ?, ?, 'OPEN', null, now(), null, null),
+                       (gen_random_uuid(), 'USER', ?, ?, 'IN_REVIEW', ?, now(), null, null),
+                       (gen_random_uuid(), 'USER', ?, ?, 'RESOLVED', ?, now()-interval '2 days', now()-interval '1 day', 'Resolution reason'),
+                       (gen_random_uuid(), 'USER', ?, ?, 'RESOLVED', ?, now()-interval '33 days', now()-interval '31 days', 'Earlier resolution'),
+                       (gen_random_uuid(), 'USER', ?, ?, 'DISMISSED', ?, now()-interval '1 day', now(), 'Dismissal reason')
+                """).params(creator.id(), creator.id(), hidden.id(), hidden.id(), admin.id(),
+                        creator.id(), creator.id(), admin.id(), creator.id(), creator.id(), admin.id(),
+                        hidden.id(), hidden.id(), admin.id()).update();
+
+        read(ADMIN + "/overview", login(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.publishedCreators").value(1))
+                .andExpect(jsonPath("$.publishedPosts").value(1))
+                .andExpect(jsonPath("$.openCases").value(1))
+                .andExpect(jsonPath("$.inReviewCases").value(1))
+                .andExpect(jsonPath("$.recentlyResolvedCases").value(1));
     }
 
     @Test

@@ -153,6 +153,99 @@ afterEach(() => {
 });
 
 describe('profile presentation and access', () => {
+  it('submits a report for a readable profile and keeps the receipt account-scoped', async () => {
+    const viewer = { ...account, id: secondId, username: 'other_viewer' };
+    const endpoint = '/api/v1/reports';
+    const publicProfile = {
+      username: account.username,
+      displayName: account.displayName,
+      socialLinks: [],
+    };
+    const receipt = {
+      id: 'a0f26c7d-b6d6-4a43-92d2-b055d68f9a7c',
+      targetType: 'USER',
+      submittedAt: createdAt,
+      status: 'IN_REVIEW',
+      targetId: userId,
+      reporterId: secondId,
+      explanation: 'A private explanation',
+    };
+    const { client, router, requests, store } = boot(
+      `/u/${account.username}`,
+      (url, init) => {
+        if (url.pathname === profilePath) return Response.json(publicProfile);
+        if (url.pathname === endpoint) {
+          return init.method === 'POST'
+            ? Response.json(receipt, { status: 201 })
+            : Response.json({ items: [receipt], page: 0, size: 20, total: 1 });
+        }
+        if (url.pathname === `${me}/notifications/unread-count`)
+          return Response.json({ count: 0 });
+      },
+      viewer,
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Report profile' }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Report profile',
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: 'Submit report',
+    });
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Reason for reporting'), {
+      target: { value: 'IMPERSONATION' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Explanation (optional)'), {
+      target: { value: '  A private explanation  ' },
+    });
+    fireEvent.click(submit);
+    const history = await screen.findByRole('link', {
+      name: 'View my reports',
+    });
+    expect(history.getAttribute('href')).toBe('/reports');
+    const [, sent] = requests(endpoint)[0] ?? [];
+    expect(sent?.method).toBe('POST');
+    expect(new Headers(sent?.headers).get('Authorization')).toBe(
+      'Bearer test-bearer',
+    );
+    expect(new Headers(sent?.headers).get('X-XSRF-TOKEN')).toBe('test-csrf');
+    expect(JSON.parse(String(sent?.body))).toEqual({
+      targetType: 'USER',
+      targetUsername: account.username,
+      category: 'IMPERSONATION',
+      explanation: 'A private explanation',
+    });
+
+    await act(() => router.navigate('/reports'));
+    await screen.findByRole('heading', { name: 'Profile report' });
+    expect(screen.getByText('In review')).toBeTruthy();
+    expect(screen.queryByText('A private explanation')).toBeNull();
+    expect(screen.queryByText(userId)).toBeNull();
+    expect(
+      client.getQueriesData({ queryKey: ['my-reports', secondId] }),
+    ).toHaveLength(1);
+    await act(() => store.clearLocalSession());
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(
+      client.getQueriesData({ queryKey: ['my-reports', secondId] }),
+    ).toHaveLength(0);
+  });
+
+  it('does not offer reporting to a guest viewing a readable profile', async () => {
+    const { requests } = boot(
+      `/u/${account.username}`,
+      (url) =>
+        url.pathname === profilePath ? Response.json(ownerProfile) : undefined,
+      null,
+    );
+    await screen.findByRole('heading', { name: account.displayName });
+    expect(screen.queryByRole('button', { name: 'Report profile' })).toBeNull();
+    expect(requests('/api/v1/reports')).toHaveLength(0);
+  });
+
   it('renders the personal profile with owner visibility and real profile details', async () => {
     let reply!: (result: Response) => void;
     const data = new Promise<Response>((resolve) => {

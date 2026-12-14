@@ -17,19 +17,20 @@ import static com.creatorhub.analytics.AnalyticsModels.Period;
 
 @Repository
 class AnalyticsFinance {
-    private static final String OWNED_MEMBERSHIPS = """
+    private static final String MEMBERSHIPS = """
             SELECT s.id, s.environment, s.platform_account_id, s.latest_invoice_id, s.lifecycle_synced_at,
                 s.provider_status, s.ended_at, s.cancel_at, s.cancel_at_period_end, s.billing_period_end,
                 c.subscriber_user_id, c.tier_id, c.tier_name
             FROM checkout_sessions c JOIN stripe_subscriptions s ON s.checkout_id = c.id
                 AND s.environment = c.environment AND s.platform_account_id = c.platform_account_id
-            WHERE c.creator_id = :creator AND c.environment = 'sandbox' AND c.platform_account_id = :platform
+            WHERE c.environment = 'sandbox' AND c.platform_account_id = :platform
               AND c.status = 'PAYMENT_CONFIRMED' AND s.initial_payment_status = 'CONFIRMED'
             """;
+    private static final String OWNED_MEMBERSHIPS = MEMBERSHIPS + " AND c.creator_id = :creator ";
 
     // Both branches use the owning invoice to establish ordinary, currently reconciled historical payment evidence.
     // The limit before the selected range is needed only for initial payments, to find each subscriber's first collection.
-    private static final String COLLECTIONS = """
+    private static final String PAYMENT_EVIDENCE = """
             WITH memberships AS MATERIALIZED (%s), payment_facts AS (
                 SELECT m.subscriber_user_id, m.tier_id, m.tier_name, i.id AS invoice_id,
                     i.provider_test_clock, p.id, p.stripe_charge_id, p.currency, p.amount_minor, p.application_fee_minor, p.paid_at, true AS initial
@@ -55,14 +56,18 @@ class AnalyticsFinance {
             ), counted AS (
                 SELECT *, count(*) OVER (PARTITION BY invoice_id) AS facts_per_invoice,
                     count(*) OVER (PARTITION BY stripe_charge_id) AS facts_per_charge FROM payment_facts
-            ), ordinary AS (
+            )
+            """;
+
+    private static final String COLLECTIONS = PAYMENT_EVIDENCE.formatted(OWNED_MEMBERSHIPS) + """
+            , ordinary AS (
                 SELECT *, row_number() OVER (PARTITION BY subscriber_user_id, initial ORDER BY paid_at, id) AS sequence
                 FROM counted WHERE provider_test_clock = false AND facts_per_invoice = 1 AND facts_per_charge = 1
             ), selected AS (
                 SELECT *, ((CAST(timezone(:zone, paid_at) AS date) - CAST(:startDate AS date)) / :bucketDays) AS bucket
                 FROM ordinary WHERE paid_at >= :lower
             )
-            """.formatted(OWNED_MEMBERSHIPS);
+            """;
 
     private static final String ENDINGS = """
             SELECT m.id, m.tier_name, m.ended_at FROM memberships m
@@ -108,6 +113,40 @@ class AnalyticsFinance {
                         }
                     } while (result.next());
                     return new CollectionSnapshot(List.copyOf(totals), incomplete);
+                });
+    }
+
+    PlatformCollections.Report platformCollections(String platform, Instant from, Instant to, Instant at) {
+        return jdbc.sql(PAYMENT_EVIDENCE.formatted(MEMBERSHIPS) + """
+                , totals AS (
+                    SELECT currency, sum(amount_minor) AS gross, sum(application_fee_minor) AS fees,
+                        count(*) AS payments, count(*) FILTER (WHERE application_fee_minor IS NULL) AS missing_fees
+                    FROM counted
+                    WHERE provider_test_clock = false AND facts_per_invoice = 1 AND facts_per_charge = 1
+                        AND paid_at >= :lower
+                    GROUP BY currency
+                ), availability AS (
+                    SELECT EXISTS (SELECT 1 FROM counted WHERE paid_at >= :lower
+                        AND (provider_test_clock IS NULL OR provider_test_clock = false
+                            AND (facts_per_invoice > 1 OR facts_per_charge > 1))) AS incomplete
+                )
+                SELECT totals.*, availability.incomplete FROM availability LEFT JOIN totals ON true
+                ORDER BY currency
+                """).param("platform", platform).param("lower", utc(from)).param("upper", utc(to)).param("at", utc(at))
+                .query(result -> {
+                    result.next();
+                    var status = result.getBoolean("incomplete")
+                            ? PlatformCollections.Availability.PARTIAL : PlatformCollections.Availability.CURRENT;
+                    List<PlatformCollections.Currency> totals = new ArrayList<>();
+                    do {
+                        String currency = result.getString("currency");
+                        if (currency != null) {
+                            totals.add(new PlatformCollections.Currency(currency, amount(result, "gross"),
+                                    result.getLong("missing_fees") == 0 ? amount(result, "fees") : null,
+                                    result.getLong("payments")));
+                        }
+                    } while (result.next());
+                    return new PlatformCollections.Report(status, totals);
                 });
     }
 

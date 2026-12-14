@@ -23,15 +23,16 @@ import java.util.UUID;
 @Repository
 class Comments {
     private static final String VISIBLE_REPLIES = """
-            from comments reply where reply.post_id = c.post_id and reply.parent_id = c.id and reply.status = 'VISIBLE'
+            from comments reply where reply.post_id = c.post_id and reply.parent_id = c.id
+              and reply.status = 'VISIBLE' and reply.platform_hidden_at is null
             """;
     private static final String ROOTS = """
-            where c.post_id = :post and c.parent_id is null and not c.pinned
+            where c.post_id = :post and c.parent_id is null and not c.pinned and c.platform_hidden_at is null
               and (c.status = 'VISIBLE' or (c.status = 'HIDDEN' and :owner)
                    or (c.status = 'DELETED' and c.hidden_at is null and exists (select 1
             """ + VISIBLE_REPLIES + ")))";
     private static final String REPLIES = """
-            where c.post_id = :post and c.parent_id = :parent
+            where c.post_id = :post and c.parent_id = :parent and c.platform_hidden_at is null
               and (c.status = 'VISIBLE' or (c.status = 'HIDDEN' and :owner))
             """;
     private static final String PROJECTION = """
@@ -55,7 +56,7 @@ class Comments {
     record Ref(UUID id, UUID postId, UUID authorId, UUID parentId, Visibility status,
                boolean hiddenBranch, boolean hiddenParent, boolean visibleReplies) {
         boolean visible() { return status == Visibility.VISIBLE && !hiddenParent; }
-        boolean openThread() { return parentId == null && status == Visibility.VISIBLE; }
+        boolean openThread() { return parentId == null && status == Visibility.VISIBLE && !hiddenBranch; }
         boolean canReadReplies() {
             return parentId == null && !hiddenBranch && (status == Visibility.VISIBLE || status == Visibility.DELETED && visibleReplies);
         }
@@ -69,8 +70,10 @@ class Comments {
 
     Optional<Ref> find(UUID id) {
         return jdbc.sql("""
-                select c.id, c.post_id, c.author_id, c.parent_id, c.status, c.hidden_at is not null as hidden_branch,
-                       parent.hidden_at is not null as hidden_parent,
+                select c.id, c.post_id, c.author_id, c.parent_id, c.status,
+                       (c.hidden_at is not null or c.platform_hidden_at is not null) as hidden_branch,
+                       (c.platform_hidden_at is not null or parent.hidden_at is not null
+                         or parent.platform_hidden_at is not null) as hidden_parent,
                        exists (select 1 %s) as visible_replies
                 from comments c left join comments parent on parent.id = c.parent_id where c.id = :id
                 """.formatted(VISIBLE_REPLIES)).param("id", id).query((row, index) -> {
@@ -87,14 +90,19 @@ class Comments {
                 .param("size", paging.size()).param("offset", paging.offset()).query((row, index) -> view(row, viewer, owner)).list();
         long total = jdbc.sql("select count(*) from comments c " + scope).param("post", post).param("parent", parent, Types.OTHER)
                 .param("owner", owner).query(Long.class).single();
-        Comment pinned = parent == null && paging.page() == 0 ? query(PROJECTION + " where c.post_id = :post and c.pinned",
+        Comment pinned = parent == null && paging.page() == 0 ? query(PROJECTION
+                        + " where c.post_id = :post and c.pinned and c.platform_hidden_at is null",
                 viewer, now).param("post", post).query((row, index) -> view(row, viewer, owner)).optional().orElse(null) : null;
         return new Discussion(items, paging.page(), paging.size(), total, pinned);
     }
 
     Comment view(UUID id, UUID viewer, boolean owner, Instant now) {
-        return query(PROJECTION + " where c.id = :id", viewer, now).param("id", id)
-                .query((row, index) -> view(row, viewer, owner)).single();
+        return query(PROJECTION + """
+                where c.id = :id and c.platform_hidden_at is null
+                  and not exists(select 1 from comments parent
+                                 where parent.id = c.parent_id and parent.platform_hidden_at is not null)
+                """, viewer, now).param("id", id)
+                .query((row, index) -> view(row, viewer, owner)).optional().orElseThrow(EngagementModels::missing);
     }
 
     boolean insert(UUID id, UUID post, UUID viewer, UUID parent, String body, Instant now) {
@@ -108,7 +116,8 @@ class Comments {
     boolean edit(UUID id, UUID viewer, String body, long version, Instant now) {
         return jdbc.sql("""
                 update comments set body = :body, edited_at = greatest(created_at, edited_at, :now), version = version + 1
-                where id = :id and author_id = :viewer and status = 'VISIBLE' and version = :version
+                where id = :id and author_id = :viewer and status = 'VISIBLE'
+                    and platform_hidden_at is null and version = :version
                 """).param("id", id).param("viewer", viewer).param("body", body).param("version", version)
                 .param("now", timestamp(now)).update() == 1;
     }

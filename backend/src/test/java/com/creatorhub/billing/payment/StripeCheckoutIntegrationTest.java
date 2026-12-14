@@ -265,6 +265,54 @@ class StripeCheckoutIntegrationTest {
     }
 
     @Test
+    void administrativeFinanceSeparatesCurrenciesAndDisclosesIncompleteEvidence() throws Exception {
+        Identity admin = identity("financial_admin", false);
+        jdbc.sql("insert into user_roles(user_id,role_id) select ?,id from roles where name='ADMIN'")
+                .param(admin.id()).update();
+        Instant start = Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(40);
+        var pln = paidCoverage(start);
+        var usd = paidCoverage(start, fixture("USD", 1_000), "usd", 1_000);
+        jdbc.sql("update stripe_initial_payments set paid_at = timestamp '2001-01-02 12:00:00' at time zone 'UTC' where stripe_invoice_id in (?,?)")
+                .params(pln.payment().invoiceId(), usd.payment().invoiceId()).update();
+        String report = "/api/v1/admin/financial-overview?from=2001-01-02&to=2001-01-02";
+
+        mvc.perform(get(report).header(AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").value("2001-01-02"))
+                .andExpect(jsonPath("$.to").value("2001-01-02"))
+                .andExpect(jsonPath("$.availability").value("CURRENT"))
+                .andExpect(jsonPath("$.membershipAvailability").value("CURRENT"))
+                .andExpect(jsonPath("$.currencies[0].currency").value("PLN"))
+                .andExpect(jsonPath("$.currencies[0].grossMinor").value("500"))
+                .andExpect(jsonPath("$.currencies[0].platformFeesMinor").value("50"))
+                .andExpect(jsonPath("$.currencies[0].afterPlatformFeesMinor").value("450"))
+                .andExpect(jsonPath("$.currencies[0].payments").value(1))
+                .andExpect(jsonPath("$.currencies[1].currency").value("USD"))
+                .andExpect(jsonPath("$.currencies[1].grossMinor").value("1000"))
+                .andExpect(jsonPath("$.currencies[1].platformFeesMinor").value("50"))
+                .andExpect(jsonPath("$.currencies[1].afterPlatformFeesMinor").value("950"))
+                .andExpect(jsonPath("$.currencies[1].payments").value(1));
+
+        jdbc.sql("update stripe_invoices set provider_test_clock = true where stripe_invoice_id = ?")
+                .param(usd.payment().invoiceId()).update();
+        mvc.perform(get(report).header(AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("CURRENT"))
+                .andExpect(jsonPath("$.currencies[?(@.grossMinor == '1000')]").isEmpty());
+
+        jdbc.sql("update stripe_invoices set provider_test_clock = null, financial_validity = 'UNKNOWN' where stripe_invoice_id = ?")
+                .param(usd.payment().invoiceId()).update();
+        jdbc.sql("update stripe_initial_payments set application_fee_minor = null where stripe_invoice_id = ?")
+                .param(pln.payment().invoiceId()).update();
+        mvc.perform(get(report).header(AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("PARTIAL"))
+                .andExpect(jsonPath("$.currencies[0].grossMinor").value("500"))
+                .andExpect(jsonPath("$.currencies[0].platformFeesMinor").doesNotExist())
+                .andExpect(jsonPath("$.currencies[0].afterPlatformFeesMinor").doesNotExist());
+    }
+
+    @Test
     void analyticsExportsSafeOwnerDataAndExcludesHiddenDiscussionAndBookmarks() throws Exception {
         Fixture fixture = fixture();
         UUID creator = jdbc.sql("select id from creator_profiles where user_id=?").param(fixture.creator().id()).query(UUID.class).single();
@@ -729,8 +777,18 @@ class StripeCheckoutIntegrationTest {
     }
 
     private Coverage paidCoverage(Instant start) throws Exception {
-        Fixture fixture = fixture();
-        UUID checkoutId = start(fixture);
+        return paidCoverage(start, fixture(), "pln", 500);
+    }
+
+    private Coverage paidCoverage(Instant start, Fixture fixture, String currency, long amount) throws Exception {
+        doAnswer(call -> {
+            SessionRequest request = call.getArgument(0);
+            String id = sessionId(request.checkoutId());
+            return new Session(id, false, "subscription", "open", "unpaid", request.customer(), request.checkoutId().toString(),
+                    request.checkoutId().toString(), amount, currency, request.expiresAt(),
+                    "https://checkout.stripe.com/g/pay/" + id + "#fixture", request.price(), 1L);
+        }).when(checkout).createSession(any());
+        UUID checkoutId = start(fixture, amount);
         String suffix = compact(checkoutId);
         String provider = "sub_" + suffix;
         Instant end = start.plusSeconds(600);
@@ -750,7 +808,8 @@ class StripeCheckoutIntegrationTest {
                 """).params("si_" + suffix, start.minusSeconds(60).atOffset(ZoneOffset.UTC), start.atOffset(ZoneOffset.UTC),
                 end.atOffset(ZoneOffset.UTC), payment.invoiceId(), checkoutId).update();
         var coverage = new Coverage(fixture, checkoutId, creator, tier, start, end, payment);
-        when(invoices.read(any(), eq(payment.invoiceId()), eq("invoice.paid"))).thenReturn(coveredInvoice(coverage, FinancialValidity.VALID));
+        when(invoices.read(any(), eq(payment.invoiceId()), eq("invoice.paid")))
+                .thenReturn(coveredInvoice(coverage, FinancialValidity.VALID, currency, amount));
         webhook(invoiceEvent("evt_paid" + suffix, checkoutId, payment.invoiceId(), provider, "invoice.paid")).andExpect(status().isNoContent());
         assertThat(jdbc.sql("select stripe_transfer_id from stripe_initial_payments where stripe_invoice_id=?")
                 .param(payment.invoiceId()).query(String.class).single()).isEqualTo(payment.transferId());
@@ -758,9 +817,14 @@ class StripeCheckoutIntegrationTest {
     }
 
     private static RecurringInvoiceStripe.InvoiceObservation coveredInvoice(Coverage coverage, FinancialValidity validity) {
+        return coveredInvoice(coverage, validity, "pln", 500);
+    }
+
+    private static RecurringInvoiceStripe.InvoiceObservation coveredInvoice(Coverage coverage, FinancialValidity validity,
+                                                                           String currency, long amount) {
         var payment = coverage.payment();
-        return new RecurringInvoiceStripe.InvoiceObservation(payment.invoiceId(), "paid", "subscription_create", "pln", 500,
-                500, 0, "PAID", new RecurringInvoiceStripe.ServicePeriod(coverage.start(), coverage.end()), payment.paidAt(),
+        return new RecurringInvoiceStripe.InvoiceObservation(payment.invoiceId(), "paid", "subscription_create", currency, amount,
+                amount, 0, "PAID", new RecurringInvoiceStripe.ServicePeriod(coverage.start(), coverage.end()), payment.paidAt(),
                 payment.paidAt(), null, new InitialPaymentStripe.VerifiedPayment(payment, validity), null, false);
     }
 
@@ -779,9 +843,13 @@ class StripeCheckoutIntegrationTest {
     }
 
     private UUID start(Fixture fixture) throws Exception {
+        return start(fixture, 500);
+    }
+
+    private UUID start(Fixture fixture, long amount) throws Exception {
         var response = write(fixture.buyer(), CHECKOUT, Map.of("tierPriceId", fixture.price()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"))
-                .andExpect(jsonPath("$.amountMinor").value(500)).andReturn().getResponse();
+                .andExpect(jsonPath("$.amountMinor").value(amount)).andReturn().getResponse();
         return UUID.fromString(json.readTree(response.getContentAsByteArray()).path("id").stringValue());
     }
 

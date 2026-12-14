@@ -39,7 +39,7 @@ class PostStorage {
             """;
     private static final String PUBLIC_SOURCE = """
             from posts p join creator_profiles c on c.id = p.creator_id join users u on u.id = c.user_id
-            where p.status = 'PUBLISHED' and
+            where p.status = 'PUBLISHED' and p.platform_hidden_at is null and
             """ + CreatorVisibility.published("c", "u");
     private static final String PUBLIC_COLUMNS = """
             select p.id, p.creator_id, p.slug, p.title, p.teaser, p.audience, p.published_at, c.slug as creator_slug,

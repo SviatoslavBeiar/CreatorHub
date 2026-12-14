@@ -72,6 +72,9 @@ export function AppNavigation({
         <NavLink to="/notifications" onClick={onNavigate}>
           Notifications
         </NavLink>
+        <NavLink to="/reports" onClick={onNavigate}>
+          My reports
+        </NavLink>
         <details
           className="workspace-settings"
           open={inAccountSettings || undefined}
@@ -113,12 +116,24 @@ export function AppNavigation({
               <NavLink to="/admin/audit-logs" onClick={onNavigate}>
                 Audit logs
               </NavLink>
+              <NavLink to="/admin/finance" onClick={onNavigate}>
+                Financial overview
+              </NavLink>
             </>
           )}
           {moderator && (
-            <NavLink to="/moderation" onClick={onNavigate}>
-              Account moderation
-            </NavLink>
+            <>
+              <NavLink
+                to="/moderation"
+                end={pathname.startsWith('/moderation/cases')}
+                onClick={onNavigate}
+              >
+                Account moderation
+              </NavLink>
+              <NavLink to="/moderation/cases" onClick={onNavigate}>
+                Moderation cases
+              </NavLink>
+            </>
           )}
         </nav>
       )}

@@ -134,6 +134,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('links report decisions to private history and keeps platform restriction notices linkless', async () => {
+  const resolved = 'Staff finished reviewing your report.';
+  const restricted =
+    'Staff restricted the visibility of one of your resources.';
+  mount('center', (url) =>
+    url.pathname.endsWith('/unread-count')
+      ? Response.json({ count: 2 })
+      : pageOf([
+          {
+            ...comment,
+            kind: 'REPORT_RESOLVED',
+            category: 'ACCOUNT',
+            message: resolved,
+            targetPath: '/reports',
+          },
+          {
+            ...payment,
+            kind: 'PLATFORM_CONTENT_HIDDEN',
+            category: 'CONTENT',
+            message: restricted,
+            targetPath: '/c/studio/posts/journal',
+          },
+        ]),
+  );
+  const report = (await screen.findByText(resolved)).closest('li');
+  const moderation = (await screen.findByText(restricted)).closest('li');
+  if (!report || !moderation)
+    throw new Error('Moderation notifications were not in the timeline.');
+  expect(
+    within(report).getByRole('link', { name: 'Open' }).getAttribute('href'),
+  ).toBe('/reports');
+  expect(within(moderation).queryByRole('link')).toBeNull();
+  expect(within(moderation).queryByText('Resource unavailable')).toBeNull();
+});
+
 it('caps the unread badge and lets a keyboard user inspect and close recent notifications', async () => {
   let release!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {

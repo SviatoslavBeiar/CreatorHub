@@ -17,6 +17,7 @@ import {
   type Sort,
 } from './engagement-api';
 import { CommentForm } from './comment-form';
+import { ReportControl } from '@/features/moderation/report-control';
 import {
   engagementError,
   isDiscussionDenied,
@@ -262,6 +263,9 @@ function CommentCard({
           >
             {comment.pinned ? 'Unpin comment' : 'Pin comment'}
           </Button>
+        )}
+        {visible && !comment.canEdit && (
+          <ReportControl targetType="COMMENT" targetId={comment.id} />
         )}
       </div>
       {error && !confirm && <FeedbackMessage error>{error}</FeedbackMessage>}

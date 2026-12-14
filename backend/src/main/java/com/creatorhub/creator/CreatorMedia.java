@@ -78,7 +78,7 @@ class CreatorMedia {
                 where m.id = :asset and m.status = 'READY'
                   and ((m.purpose = 'CREATOR_AVATAR' and c.avatar_media_id = m.id)
                        or (m.purpose = 'CREATOR_COVER' and c.cover_media_id = m.id))
-                  and (c.publication_status = 'PUBLISHED' or c.user_id = :viewer)
+                  and ((c.publication_status = 'PUBLISHED' and c.platform_hidden_at is null) or c.user_id = :viewer)
                   and (
                 """ + CreatorVisibility.activeAccount("u") + ")")
                 .param("asset", asset).param("viewer", viewer, Types.OTHER)
