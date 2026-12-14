@@ -176,7 +176,7 @@ The Phase 20 scripts run bounded HTTP, PostgreSQL, Chrome, JVM and media measure
 
 ## Design and roadmap
 
-Phase 20 follows the Phase 17 redesign and focuses on measured performance. Full administration and moderation and the Phases 18–19 audits and final testing are deferred. [Frontend design guide](docs/frontend-design.md) · [Roadmap](PLANS.md)
+Phase 20 follows the Phase 17 redesign and focuses on measured performance. Phase 16 adds private reporting, moderation cases, and operational and financial staff views. Phases 18 and 19 remain deferred. [Frontend design guide](docs/frontend-design.md) · [Administration and moderation](docs/administration-moderation.md) · [Roadmap](PLANS.md)
 
 - [Architecture](docs/architecture.md) and [decisions](docs/adr/)
 - [Database](docs/database.md) and [security](docs/security.md)
