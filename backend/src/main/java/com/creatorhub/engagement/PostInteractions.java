@@ -42,7 +42,8 @@ class PostInteractions {
                 select p.id,
                     (select count(*) from post_likes l where l.post_id = p.id) as likes,
                     (select count(*) from comments c left join comments parent on parent.id = c.parent_id
-                     where c.post_id = p.id and c.status = 'VISIBLE' and parent.hidden_at is null) as comments,
+                     where c.post_id = p.id and c.status = 'VISIBLE' and c.platform_hidden_at is null
+                       and parent.hidden_at is null and parent.platform_hidden_at is null) as comments,
                     exists(select 1 from post_likes l where l.post_id = p.id and l.user_id = :viewer) as liked
                 from posts p where p.id in (:ids)
                 """).param("ids", fullAccess).param("viewer", viewer, Types.OTHER).query(row -> {

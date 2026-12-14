@@ -1,10 +1,12 @@
 package com.creatorhub.admin;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import com.creatorhub.admin.AdminApi.AuditAction;
 import com.creatorhub.admin.AdminApi.AuditEvent;
+import com.creatorhub.admin.AdminApi.FinancialOverview;
 import com.creatorhub.admin.AdminApi.Overview;
 import com.creatorhub.admin.AdminApi.Page;
 import com.creatorhub.admin.AdminApi.Reason;
@@ -17,6 +19,9 @@ import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,15 +37,24 @@ class AdminController {
 
     private final AdministrationQueries queries;
     private final AdministrationCommands commands;
+    private final AdminFinancialReports financialReports;
 
-    AdminController(AdministrationQueries queries, AdministrationCommands commands) {
+    AdminController(AdministrationQueries queries, AdministrationCommands commands, AdminFinancialReports financialReports) {
         this.queries = queries;
         this.commands = commands;
+        this.financialReports = financialReports;
     }
 
     @GetMapping("/overview")
     Overview overview() {
         return queries.overview();
+    }
+
+    @GetMapping("/financial-overview")
+    ResponseEntity<FinancialOverview> financialOverview(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(financialReports.overview(from, to));
     }
 
     @GetMapping("/users")

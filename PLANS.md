@@ -218,6 +218,15 @@ Set up the Java and React monorepo, Maven and npm builds, PostgreSQL and Liquiba
 - Performance implementation and evidence are in `3597700`. The [Git workflow](AGENTS.md#git-workflow) applies starting with the next development phase. The Phase 20 integration step is review of the branch pull request and its backend, frontend and Compose CI checks before any authorized merge.
 - [Performance methodology and results](docs/performance.md)
 
+## Phase 16. Administration and moderation (in progress)
+
+- Baseline `6ab8072` integrates [Phase 20 PR #16](https://github.com/SviatoslavBeiar/CreatorHub/pull/16). Verified the Git Workflow rules and passing backend, frontend and Compose jobs on [main CI](https://github.com/SviatoslavBeiar/CreatorHub/actions/runs/49126136667). Started from a clean working tree on `feature/phase-16-administration-moderation`.
+- Existing live role checks, account restrictions, staff workspaces, audit logs, creator comment moderation and outbox delivery remain the foundation. The missing capabilities are private reporting, staff cases, independent platform visibility controls, moderation feedback and platform-level summaries.
+- Planned local commits: reports, cases and staff APIs with their persistence and integration tests; platform restrictions and notifications with visibility tests; admin metrics and financial read model with tests; lazy frontend workspaces and report controls with tests; browser, performance and deployment verification. Keep API and ownership updates with the step they describe.
+- Milestones A–C implemented migrations `020-moderation` and `021-platform-visibility`, private reports, scoped staff cases, platform restrictions, transactional notifications and audit entries, and administrator operational and financial summaries. The first focused suites passed 57 backend checks and five reporting and case integration checks.
+- The first full Maven run passed 227 of 230 tests. Updated two migration assertions for the new changesets and preserved public-profile UUID privacy by resolving USER reports from a public username. The four affected classes passed all 45 targeted tests and Maven built the production JAR. Across the two runs, all 230 distinct backend checks passed on the applicable source. Reporting, visibility and staff summaries ship in one backend commit because their migrations, audit contracts and read models depend on each other.
+- Frontend typecheck, lint, formatting, production build and all 164 Vitest checks passed. All 18 Chrome journeys passed in 5.6 minutes against fresh isolated PostgreSQL, private storage, Mailpit and the fake Stripe harness. Next, record the implementation commits and finish the matched performance comparison before deploying to `creatorhub-runtime`.
+
 ## Later. Refunds, disputes and payouts
 
 Implement refund, dispute, transfer reversal and payout reconciliation. Confirm financial responsibilities before real payments. [Payments design](docs/payments.md)
@@ -230,9 +239,10 @@ Add operational alerts, data retention, and backup and restore checks before lau
 
 1. Phase 17 product design and usability passed.
 2. Phase 20 performance optimization passed.
-3. Phases 18–19 remain deferred and cover the security audit and final testing.
-4. Deferred Phase 16 extends the existing staff workspaces and moderation capabilities.
-5. Phase 21 documents reproducible local deployment.
-6. Release v1.0.0.
+3. Phase 16 extends the existing staff workspaces and moderation capabilities.
+4. Phase 19 covers integration and end-to-end testing.
+5. Phase 18 remains deferred.
+6. Phase 21 documents reproducible local deployment.
+7. Release v1.0.0.
 
 The release requires a zero-cost local deployment path. Public cloud hosting is optional.

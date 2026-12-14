@@ -27,7 +27,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 | `engagement` | Post discussion, creator comment moderation, likes and private bookmarks. |
 | `notification` | Delivery preferences, notifications and dispatch. |
 | `analytics` | Derived metrics from approved module data. |
-| `moderation` | Account moderation HTTP operations through the administration facade. Reports and content cases are planned. |
+| `moderation` | Account moderation HTTP operations through the administration facade, private reports, staff cases and platform visibility decisions. |
 | `admin` | Role replacement, restriction workflows, administrative read models, first-administrator bootstrap and audit records. |
 
 ## Boundaries
@@ -46,6 +46,7 @@ Packages under `com.creatorhub` use the names below. Implemented workflows cover
 - Checkout resolves eligibility and an immutable catalog offer server-side. The billing-owned reservation coordinates checkout creation and independent platform events. Financial reconciliation stores initial subscription identity and payment history without exposing it through the post entitlement boundary. [ADR 014](adr/0014-stripe-checkout.md)
 - Billing owns subscription lifecycle snapshots, cancellation intents, invoices, payment evidence and verified paid periods. Its entitlement boundary returns qualifying tiers from current, verified PostgreSQL evidence. Stripe remains the recurring collector and is contacted by reconciliation outside the content request path. [Subscription lifecycle ADR](adr/0015-stripe-subscription-lifecycle.md) · [Entitlement ADR](adr/0016-paid-content-entitlements.md)
 - Domain transactions append identifier-only events through the shared outbox writer. The notification module resolves authoritative recipients, checks current post access, and dispatches private in-app and optional email effects. [Notification ADR](adr/0018-notifications-outbox.md)
+- Moderation records staff decisions independently of creator lifecycle state. Creator, post and discussion visibility policies apply the platform flags to ordinary reads. Case metadata gives staff a bounded review surface without granting private content access. [Administration and moderation](administration-moderation.md)
 
 Creator Analytics uses read-only reports over billing, catalog and engagement data. It shares the billing entitlement predicate for current recurring metrics and derives the profile from the authenticated Creator Studio owner. Ordinary requests have no provider or notification side effects. [Analytics ADR](adr/0019-creator-analytics.md)
 

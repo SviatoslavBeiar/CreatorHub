@@ -2,6 +2,7 @@ package com.creatorhub.admin;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import com.creatorhub.admin.AdminApi.AuditAction;
@@ -11,6 +12,7 @@ import com.creatorhub.admin.AdminApi.Page;
 import com.creatorhub.admin.AdminApi.Roles;
 import com.creatorhub.admin.AdminApi.UserDetail;
 import com.creatorhub.admin.AdminApi.UserSummary;
+import com.creatorhub.billing.entitlement.PaidMembershipEntitlements;
 import com.creatorhub.user.GlobalRole;
 import com.creatorhub.user.UserStatus;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,10 +31,12 @@ public class AdministrationQueries {
     private final AdminDirectory directory;
     private final AccountRestrictionHistory restrictions;
     private final AdminAudit audit;
+    private final PaidMembershipEntitlements entitlements;
     private final Clock clock;
     private final int maximumPageSize;
 
     AdministrationQueries(AdminDirectory directory, AccountRestrictionHistory restrictions, AdminAudit audit,
+                          PaidMembershipEntitlements entitlements,
                           Clock clock, @Value("${creatorhub.authorization.max-page-size:100}") int maximumPageSize) {
         if (maximumPageSize < 1 || maximumPageSize > 1_000) {
             throw new IllegalArgumentException("The administration maximum page size must be between 1 and 1000.");
@@ -40,6 +44,7 @@ public class AdministrationQueries {
         this.directory = directory;
         this.restrictions = restrictions;
         this.audit = audit;
+        this.entitlements = entitlements;
         this.clock = clock;
         this.maximumPageSize = maximumPageSize;
     }
@@ -72,7 +77,9 @@ public class AdministrationQueries {
     @PreAuthorize("hasRole('ADMIN')")
     public Overview overview() {
         Instant now = clock.instant();
-        return directory.overview(now, audit.events(null, null, null, null, null, 0, 5).items());
+        Long currentMemberships = entitlements.platformCoverage(now)
+                .map(Map::values).map(counts -> counts.stream().mapToLong(Long::longValue).sum()).orElse(null);
+        return directory.overview(now, audit.events(null, null, null, null, null, 0, 5).items(), currentMemberships);
     }
 
     @PreAuthorize("hasRole('ADMIN')")

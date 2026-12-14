@@ -1,6 +1,7 @@
 package com.creatorhub.admin;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -75,7 +76,9 @@ public final class AdminApi {
 
     public enum AuditAction {
         ADMIN_BOOTSTRAPPED, USER_ROLES_UPDATED, USER_SUSPENDED, USER_BANNED,
-        USER_RESTORED, ACCOUNT_RESTRICTION_REVOKED, USER_DEACTIVATED, CREATOR_ONBOARDED
+        USER_RESTORED, ACCOUNT_RESTRICTION_REVOKED, USER_DEACTIVATED, CREATOR_ONBOARDED,
+        MODERATION_CASE_ASSIGNED, MODERATION_CASE_REVIEWED, MODERATION_CASE_RESOLVED, MODERATION_CASE_DISMISSED,
+        PLATFORM_CONTENT_HIDDEN, PLATFORM_CONTENT_RESTORED
     }
 
     public record AuditEvent(UUID id, UUID actorId, AuditAction action, UUID targetId, Instant createdAt,
@@ -84,7 +87,19 @@ public final class AdminApi {
     }
 
     public record Overview(long total, long active, long pendingVerification, long restricted,
+                           long publishedCreators, long publishedPosts, Long activePaidMemberships,
+                           long openCases, long inReviewCases, long recentlyResolvedCases,
                            List<AuditEvent> recentActivity) {
         public Overview { recentActivity = List.copyOf(recentActivity); }
     }
+
+    public enum Availability { CURRENT, PARTIAL, UNAVAILABLE }
+
+    public record FinancialOverview(LocalDate from, LocalDate to, Availability availability,
+                                    Availability membershipAvailability, List<FinancialCurrency> currencies) {
+        public FinancialOverview { currencies = List.copyOf(currencies); }
+    }
+
+    public record FinancialCurrency(String currency, String grossMinor, String platformFeesMinor,
+                                    String afterPlatformFeesMinor, Long payments, Long activePaidMemberships) {}
 }

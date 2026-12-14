@@ -35,10 +35,11 @@ final class NotificationModels {
     static Category category(Kind kind) {
         return switch (kind) {
             case FOLLOW_CREATED, COMMENT_CREATED, COMMENT_REPLY_CREATED, POST_LIKED, COMMENT_LIKED -> Category.COMMUNITY;
-            case POST_PUBLISHED -> Category.CONTENT;
+            case POST_PUBLISHED, PLATFORM_CONTENT_HIDDEN, PLATFORM_CONTENT_RESTORED -> Category.CONTENT;
             case MEMBERSHIP_STARTED, MEMBERSHIP_RENEWED, MEMBERSHIP_CANCELLATION_SCHEDULED, MEMBERSHIP_RESUMED, MEMBERSHIP_ENDED -> Category.MEMBERSHIP;
             case PAYMENT_SUCCEEDED, PAYMENT_FAILED, PAYMENT_RECOVERED -> Category.BILLING;
-            case CONNECT_ACCOUNT_READY, CONNECT_ACCOUNT_RESTRICTED, ACCOUNT_RESTRICTED, ACCOUNT_RESTORED -> Category.ACCOUNT;
+            case CONNECT_ACCOUNT_READY, CONNECT_ACCOUNT_RESTRICTED, ACCOUNT_RESTRICTED, ACCOUNT_RESTORED,
+                 REPORT_RESOLVED, REPORT_DISMISSED -> Category.ACCOUNT;
         };
     }
 
@@ -69,6 +70,10 @@ final class NotificationModels {
             case CONNECT_ACCOUNT_RESTRICTED -> "Your creator payment account needs attention.";
             case ACCOUNT_RESTRICTED -> "Your account was restricted.";
             case ACCOUNT_RESTORED -> "Your account access was restored.";
+            case REPORT_RESOLVED -> "Staff finished reviewing your report.";
+            case REPORT_DISMISSED -> "Staff closed your report without taking action.";
+            case PLATFORM_CONTENT_HIDDEN -> "Staff restricted the visibility of one of your resources.";
+            case PLATFORM_CONTENT_RESTORED -> "Staff removed a platform visibility restriction from one of your resources.";
         };
     }
 
@@ -79,6 +84,7 @@ final class NotificationModels {
             case MEMBERSHIP_RENEWED, MEMBERSHIP_CANCELLATION_SCHEDULED, MEMBERSHIP_RESUMED, MEMBERSHIP_ENDED -> "/settings/memberships";
             case CONNECT_ACCOUNT_READY, CONNECT_ACCOUNT_RESTRICTED, MEMBERSHIP_STARTED -> "/studio/monetization";
             case ACCOUNT_RESTRICTED, ACCOUNT_RESTORED -> "/settings/account";
+            case REPORT_RESOLVED, REPORT_DISMISSED -> "/reports";
             default -> null;
         };
     }

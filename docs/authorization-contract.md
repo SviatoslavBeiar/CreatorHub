@@ -1,5 +1,7 @@
 # Phase 03 authorization contract
 
+Phase 16 report, case and platform visibility permissions extend this contract. [Administration and moderation](administration-moderation.md)
+
 ## Permission matrix
 
 | Operation | Visitor | Active USER or CREATOR | Active MODERATOR | Active ADMIN |

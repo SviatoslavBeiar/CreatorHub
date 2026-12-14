@@ -255,7 +255,12 @@ class AuthorizationMigrationTest {
     @Test
     void preservesAccountsRolesProfilesAndSessionsFromPhaseTwo() {
         assertThat(jdbc.sql("select id from databasechangelog order by orderexecuted desc limit 1")
-                .query(String.class).single()).isEqualTo("019-creator-analytics");
+                .query(String.class).single()).isEqualTo("021-platform-visibility");
+        assertThat(jdbc.sql("""
+                select p.platform_hidden_at is null and c.platform_hidden_at is null and m.platform_hidden_at is null
+                from posts p join creator_profiles c on c.id = p.creator_id join comments m on m.post_id = p.id
+                where p.id = :post and m.id = :comment
+                """).param("post", EXISTING_POST).param("comment", EXISTING_COMMENT).query(Boolean.class).single()).isTrue();
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")
                 .param(ACTIVE_USER).query(String.class).single()).isEqualTo("ACTIVE");
         assertThat(jdbc.sql("select status from users where id = ? and suspended_until is null")

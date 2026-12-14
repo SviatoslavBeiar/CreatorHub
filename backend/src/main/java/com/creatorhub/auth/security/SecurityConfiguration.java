@@ -37,6 +37,8 @@ public class SecurityConfiguration {
     private static final String AUTH = "/api/v1/auth";
     private static final String ADMIN = "/api/v1/admin";
     private static final String MODERATION = "/api/v1/moderation";
+    private static final String CASES = MODERATION + "/cases";
+    private static final String REPORTS = "/api/v1/reports";
     private static final String USERS = "/api/v1/users";
     private static final String CREATORS = "/api/v1/creators";
     private static final String OWNER_MEDIA = CREATORS + "/me/media";
@@ -156,12 +158,17 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, USERS + "/search", USERS + "/{username}",
                                 USERS + "/by-username/{username}", USERS + "/media/{mediaId}").permitAll()
                         .requestMatchers(HttpMethod.GET, ADMIN + "/overview", ADMIN + "/users", ADMIN + "/users/*",
-                                ADMIN + "/users/*/roles", ADMIN + "/audit-logs").hasRole("ADMIN")
+                                ADMIN + "/users/*/roles", ADMIN + "/audit-logs", ADMIN + "/financial-overview").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, ADMIN + "/users/*/roles").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, ADMIN + "/users/*/suspend", ADMIN + "/users/*/ban",
                                 ADMIN + "/users/*/restore").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, MODERATION + "/users", MODERATION + "/users/*").hasRole("MODERATOR")
                         .requestMatchers(HttpMethod.POST, MODERATION + "/users/*/suspend").hasRole("MODERATOR")
+                        .requestMatchers(HttpMethod.GET, REPORTS).authenticated()
+                        .requestMatchers(HttpMethod.POST, REPORTS).authenticated()
+                        .requestMatchers(HttpMethod.GET, CASES, CASES + "/*").hasRole("MODERATOR")
+                        .requestMatchers(HttpMethod.POST, CASES + "/*/assign", CASES + "/*/resolve",
+                                CASES + "/*/dismiss", CASES + "/*/restore").hasRole("MODERATOR")
                         .anyRequest().denyAll())
                 .build();
     }

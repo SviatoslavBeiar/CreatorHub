@@ -24,7 +24,10 @@ import static com.creatorhub.notification.NotificationStore.uuid;
 @Component
 class NotificationRecipients {
     private static final String ACTIVE = "(u.status = 'ACTIVE' or (u.status = 'SUSPENDED' and u.suspended_until <= statement_timestamp()))";
-    private static final String VISIBLE_COMMENT = "c.status = 'VISIBLE' and parent.hidden_at is null";
+    private static final String VISIBLE_COMMENT = """
+            c.status = 'VISIBLE' and c.platform_hidden_at is null
+            and parent.hidden_at is null and parent.platform_hidden_at is null
+            """;
     private final JdbcClient jdbc;
     private final PostEngagement posts;
     private final PaidMembershipEntitlements entitlements;
@@ -55,6 +58,15 @@ class NotificationRecipients {
                 .param("id", id).query(Boolean.class).single();
     }
 
+    List<UUID> reportRecipients(Event event, int limit) {
+        return jdbc.sql("""
+                select distinct reporter_user_id from content_reports
+                where case_id = :case and (cast(:after as uuid) is null or reporter_user_id > :after)
+                order by reporter_user_id limit :limit
+                """).param("case", event.resource()).param("after", event.cursor(), Types.OTHER).param("limit", limit)
+                .query(UUID.class).list();
+    }
+
     Optional<String> email(UUID id) {
         return jdbc.sql("select u.email from users u where u.id = :id and " + ACTIVE)
                 .param("id", id).query(String.class).optional();
@@ -62,7 +74,8 @@ class NotificationRecipients {
 
     List<Candidate> publicationCandidates(Event event, int limit) {
         return jdbc.sql("""
-                with source as (select creator_id from posts where id = :post and status = 'PUBLISHED'), candidates as (
+                with source as (select creator_id from posts
+                    where id = :post and status = 'PUBLISHED' and platform_hidden_at is null), candidates as (
                     select f.follower_user_id as id, true as follower
                     from source p join creator_follows f on f.creator_id = p.creator_id
                     where (cast(:after as uuid) is null or f.follower_user_id > :after)
@@ -85,7 +98,7 @@ class NotificationRecipients {
     }
 
     Optional<UUID> publicationCreator(UUID postId) {
-        return jdbc.sql("select creator_id from posts where id = :id and status = 'PUBLISHED'")
+        return jdbc.sql("select creator_id from posts where id = :id and status = 'PUBLISHED' and platform_hidden_at is null")
                 .param("id", postId).query(UUID.class).optional();
     }
 

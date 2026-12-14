@@ -260,6 +260,15 @@ class AdvancedMediaIntegrationTest {
         publish(owner, publicPost, publicVersion);
         var guestGrant = grant(publicAccess, null);
         delivered(get(guestGrant.url()).cookie(guestGrant.cookie())).andExpect(status().isOk()).andExpect(content().bytes(new byte[]{'p'}));
+        jdbc.sql("update posts set platform_hidden_at = clock_timestamp() where id = :id")
+                .param("id", UUID.fromString(id(publicPost))).update();
+        mvc.perform(get(guestGrant.url()).cookie(guestGrant.cookie())).andExpect(status().isNotFound());
+        mvc.perform(get(publicAccess)).andExpect(status().isNotFound());
+        jdbc.sql("update posts set platform_hidden_at = null where id = :id")
+                .param("id", UUID.fromString(id(publicPost))).update();
+        var restoredGrant = grant(publicAccess, null);
+        delivered(get(restoredGrant.url()).cookie(restoredGrant.cookie()))
+                .andExpect(status().isOk()).andExpect(content().bytes(new byte[]{'p'}));
 
         var paidAsset = upload(owner, "DOCUMENT", "paid-notes.txt", "text/plain", new byte[]{'s'});
         var paidPost = draft(owner, "MEMBERS_ONLY");
