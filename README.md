@@ -120,6 +120,10 @@ In IntelliJ IDEA, duplicate the backend run configuration, use the same local da
 
 Open [administration](http://127.0.0.1:3000/admin), [user management](http://127.0.0.1:3000/admin/users), and the [audit log](http://127.0.0.1:3000/admin/audit-logs) as an administrator. [Account moderation](http://127.0.0.1:3000/moderation) is available to moderators and administrators. To verify the workflow manually, use a separate ordinary account, suspend it from administration, confirm its prior session is rejected, restore it, sign in again, and inspect both audit events. [Authorization contract](docs/authorization-contract.md)
 
+## Verify reporting and moderation
+
+In an isolated runtime, sign in as a regular account and report a readable post from its public detail page. Check its status in Reports. Open Moderation → Cases as authorized staff, claim the case and record a reason for a decision. Confirm restricted content is unavailable in public views, then restore it from the resolved case. The creator's publication state and audience still apply. Open Administration for operational counts and the read-only, currency-separated financial overview. [Administration and moderation](docs/administration-moderation.md)
+
 ## Run checks
 
 ```sh

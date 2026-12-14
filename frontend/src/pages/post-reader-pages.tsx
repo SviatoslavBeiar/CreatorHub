@@ -16,6 +16,7 @@ import {
   useResetDiscussion,
 } from '@/features/engagement/engagement-queries';
 import { PostEngagementBar } from '@/features/engagement/post-engagement';
+import { ReportControl } from '@/features/moderation/report-control';
 import { PostAttachments } from '@/features/media/media-delivery';
 import { usePublicMemberships } from '@/features/membership/membership-queries';
 import type { PublicPostDetail } from '@/features/post/post-api';
@@ -307,12 +308,14 @@ function Reader({
           status={engagement.isSuccess ? engagement.data[0] : undefined}
           onAccessDenied={recoverEngagement}
         />
-        <Link
-          className="text-link justify-self-start"
-          to={`${creatorPath}/posts`}
-        >
-          More from this creator
-        </Link>
+        <div className="button-row">
+          <Link className="text-link" to={`${creatorPath}/posts`}>
+            More from this creator
+          </Link>
+          {post.access === 'FULL_ACCESS' && !ownsPost && (
+            <ReportControl targetType="POST" targetId={post.id} />
+          )}
+        </div>
       </article>
       {post.access === 'FULL_ACCESS' && (
         <Discussion

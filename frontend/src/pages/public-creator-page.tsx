@@ -10,6 +10,7 @@ import {
 import { CreatorPresentation } from '@/features/creator/creator-ui';
 import { FollowButton } from '@/features/creator/follow-button';
 import { PublicMembershipSection } from '@/features/membership/membership-ui';
+import { ReportControl } from '@/features/moderation/report-control';
 import { RecentCreatorPosts } from '@/features/post/post-cards';
 import { ProfileQueryData } from '@/features/profile/profile-ui';
 import { ApiError } from '@/shared/api/problem-details';
@@ -81,10 +82,16 @@ export function PublicCreatorPage() {
                           </Link>
                         ) : (
                           !ownPageUnknown && (
-                            <FollowButton
-                              slug={profile.slug}
-                              following={profile.following}
-                            />
+                            <>
+                              <FollowButton
+                                slug={profile.slug}
+                                following={profile.following}
+                              />
+                              <ReportControl
+                                targetType="CREATOR"
+                                targetId={profile.id}
+                              />
+                            </>
                           )
                         )
                       }

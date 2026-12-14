@@ -24,6 +24,7 @@ function safeCallback(path: unknown) {
     url.pathname === '/studio/monetization/return' ||
     url.pathname === '/studio/monetization/refresh' ||
     url.pathname === '/notifications' ||
+    url.pathname === '/reports' ||
     url.pathname === '/settings/notifications' ||
     url.pathname === '/settings/payments' ||
     url.pathname === '/settings/memberships' ||

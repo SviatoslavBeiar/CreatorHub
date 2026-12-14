@@ -130,6 +130,7 @@ it('shows only a teaser and safe tier names for a locked post and never requests
   ).toBe('/login');
   expect(screen.queryByText('Private body')).toBeNull();
   expect(screen.queryByText(/Private film/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Report post' })).toBeNull();
   expect(media).not.toHaveBeenCalled();
 });
 
@@ -151,6 +152,7 @@ it('removes previously authorized content after media denial causes a fresh lock
   );
   expect(screen.queryByText('Private body')).toBeNull();
   expect(screen.queryByText(/Private film/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Report post' })).toBeNull();
 });
 
 it('clears private post bodies from both the page and query cache on sign-out', async () => {
@@ -166,6 +168,7 @@ it('clears private post bodies from both the page and query cache on sign-out', 
     true,
   );
   await screen.findByText('Private body');
+  expect(screen.getByRole('button', { name: 'Report post' })).toBeTruthy();
   const video = await screen.findByLabelText('Private film');
   expect(video.getAttribute('src')).toBe(
     `${endpoint}/media/attachment/content`,

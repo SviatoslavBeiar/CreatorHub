@@ -5,7 +5,14 @@ import {
 } from '@/features/auth/auth-api';
 import type { Workspace } from '@/features/auth/workspace-access';
 import { requestJson } from '@/shared/api/http-client';
-import { isInstant, isRecord } from '@/shared/api/response-values';
+import {
+  isCount,
+  isInstant,
+  isRecord,
+  readPage,
+} from '@/shared/api/response-values';
+
+export type { Page } from '@/shared/api/response-values';
 
 export const accountStatuses = [
   'PENDING_VERIFICATION',
@@ -25,15 +32,14 @@ export const auditActions = [
   'USER_DEACTIVATED',
   'CREATOR_ONBOARDED',
   'ACCOUNT_RESTRICTION_REVOKED',
+  'MODERATION_CASE_ASSIGNED',
+  'MODERATION_CASE_REVIEWED',
+  'MODERATION_CASE_RESOLVED',
+  'MODERATION_CASE_DISMISSED',
+  'PLATFORM_CONTENT_HIDDEN',
+  'PLATFORM_CONTENT_RESTORED',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
-
-export type Page<T> = {
-  items: T[];
-  page: number;
-  size: number;
-  total: number;
-};
 
 export type UserSummary = {
   id: string;
@@ -75,6 +81,12 @@ type Overview = {
   active: number;
   pendingVerification: number;
   restricted: number;
+  publishedCreators: number | null;
+  publishedPosts: number | null;
+  activePaidMemberships: number | null;
+  openCases: number | null;
+  inReviewCases: number | null;
+  recentlyResolvedCases: number | null;
   recentActivity: AuditEvent[];
 };
 
@@ -104,29 +116,6 @@ export function isAccountStatus(value: unknown): value is AccountStatus {
 
 export function isAuditAction(value: unknown): value is AuditAction {
   return auditActions.some((action) => action === value);
-}
-
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function readPage<T>(value: unknown, readItem: (item: unknown) => T): Page<T> {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.items) ||
-    !isCount(value.page) ||
-    !isCount(value.size) ||
-    value.size === 0 ||
-    !isCount(value.total)
-  ) {
-    throw new Error('Unexpected paginated response.');
-  }
-  return {
-    items: value.items.map(readItem),
-    page: value.page,
-    size: value.size,
-    total: value.total,
-  };
 }
 
 function readUser(value: unknown): UserSummary {
@@ -229,6 +218,18 @@ function readOverview(value: unknown): Overview {
     active: value.active,
     pendingVerification: value.pendingVerification,
     restricted: value.restricted,
+    publishedCreators: isCount(value.publishedCreators)
+      ? value.publishedCreators
+      : null,
+    publishedPosts: isCount(value.publishedPosts) ? value.publishedPosts : null,
+    activePaidMemberships: isCount(value.activePaidMemberships)
+      ? value.activePaidMemberships
+      : null,
+    openCases: isCount(value.openCases) ? value.openCases : null,
+    inReviewCases: isCount(value.inReviewCases) ? value.inReviewCases : null,
+    recentlyResolvedCases: isCount(value.recentlyResolvedCases)
+      ? value.recentlyResolvedCases
+      : null,
     recentActivity: value.recentActivity.map(readAuditEvent),
   };
 }

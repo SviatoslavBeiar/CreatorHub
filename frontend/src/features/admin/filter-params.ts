@@ -1,3 +1,5 @@
+export { isUuid } from '@/shared/api/response-values';
+
 export function readPageNumber(params: URLSearchParams) {
   const raw = params.get('page');
   if (!raw || !/^\d+$/.test(raw)) return 0;
@@ -23,12 +25,6 @@ export function readFilterForm(
     if (typeof raw === 'string' && raw.trim()) params.set(name, raw.trim());
   }
   return params;
-}
-
-const uuidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-
-export function isUuid(value: string | null | undefined): value is string {
-  return Boolean(value && uuidPattern.test(value));
 }
 
 export function toLocalDateTime(instant: string) {

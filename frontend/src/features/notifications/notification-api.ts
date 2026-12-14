@@ -32,6 +32,10 @@ export const notificationKinds = {
   CONNECT_ACCOUNT_RESTRICTED: ['ACCOUNT', 'Monetization restrictions'],
   ACCOUNT_RESTRICTED: ['ACCOUNT', 'Account restrictions'],
   ACCOUNT_RESTORED: ['ACCOUNT', 'Account restored'],
+  REPORT_RESOLVED: ['ACCOUNT', 'Reports resolved'],
+  REPORT_DISMISSED: ['ACCOUNT', 'Reports dismissed'],
+  PLATFORM_CONTENT_HIDDEN: ['CONTENT', 'Content hidden by moderation'],
+  PLATFORM_CONTENT_RESTORED: ['CONTENT', 'Content restored by moderation'],
 } as const;
 
 export type NotificationCategory = keyof typeof categoryLabels;
@@ -92,6 +96,7 @@ const trustedPages = new Set([
   '/settings/payments',
   '/settings/account',
   '/settings/security',
+  '/reports',
   '/studio/monetization',
 ]);
 
@@ -134,7 +139,10 @@ function parseNotification(value: unknown): NotificationItem {
     kind,
     category,
     message,
-    targetPath: safeNotificationTarget(targetPath),
+    targetPath:
+      kind === 'PLATFORM_CONTENT_HIDDEN' || kind === 'PLATFORM_CONTENT_RESTORED'
+        ? null
+        : safeNotificationTarget(targetPath),
     createdAt,
     readAt: readAt ?? null,
   };
