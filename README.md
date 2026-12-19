@@ -1,4 +1,5 @@
 # CreatorHub
+<img width="1877" height="961" alt="image" src="https://github.com/user-attachments/assets/8b70cf25-169c-4ac6-919a-620d5fa6d44a" />
 
 CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, personal profiles, creator onboarding and publishing, free following, membership catalogs, posts and private media, role-based administration, and optional Stripe Connect Sandbox onboarding. PostgreSQL 18 and Liquibase own relational persistence.
 
@@ -182,3 +183,6 @@ Phase 20 follows the Phase 17 redesign and focuses on measured performance. Phas
 - [Database](docs/database.md) and [security](docs/security.md)
 - [Requirements](docs/requirements.md), [roadmap](PLANS.md), and [future payments](docs/payments.md)
 - [OpenAPI contract](docs/openapi.yaml)
+
+<img width="1886" height="827" alt="image" src="https://github.com/user-attachments/assets/51264ea2-8e96-4538-a917-28c377f5e094" />
+
