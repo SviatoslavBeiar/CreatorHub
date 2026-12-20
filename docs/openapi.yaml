@@ -2,6 +2,12 @@ openapi: 3.1.0
 info:
   title: CreatorHub API
   version: 0.15.0
+  description: >-
+    REST contract for accounts, creator publishing, membership offers and Stripe Sandbox billing,
+    post audience and protected media access, engagement, notifications, analytics and scoped staff moderation.
+    The application uses server-side authorization and same-origin browser requests. Payment endpoints
+    depend on the configured Sandbox readiness and verified provider evidence. For local setup and demonstration
+    flows, see the repository documentation.
 servers:
   - url: /
     description: Same-origin frontend proxy or direct backend origin

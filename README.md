@@ -1,188 +1,214 @@
 # CreatorHub
-<img width="1877" height="961" alt="image" src="https://github.com/user-attachments/assets/8b70cf25-169c-4ac6-919a-620d5fa6d44a" />
 
-CreatorHub is a React and Spring Boot application for a creator membership platform. It supports account registration, personal profiles, creator onboarding and publishing, free following, membership catalogs, posts and private media, role-based administration, and optional Stripe Connect Sandbox onboarding. PostgreSQL 18 and Liquibase own relational persistence.
+**Full-stack creator membership platform** built as an end-to-end software engineering portfolio project. CreatorHub lets independent creators publish content, build communities and offer paid memberships, while readers discover creators, follow free content and unlock premium posts with verified subscriptions.
 
-## Start with Docker Compose
+![Java 25](https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white) ![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F?logo=springboot&logoColor=white) ![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white) ![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white) ![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white) ![Stripe Sandbox](https://img.shields.io/badge/Stripe-Sandbox-635BFF?logo=stripe&logoColor=white) [![CI](https://github.com/SviatoslavBeiar/CreatorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SviatoslavBeiar/CreatorHub/actions/workflows/ci.yml)
 
-Prerequisites are Docker with its engine running and the Compose v2 plugin.
+[Features](#product-features) · [Architecture](#system-architecture) · [Payments](#payments-and-premium-access) · [Performance](#measured-performance) · [Testing](#automated-testing-and-ci) · [Get started](#run-locally) · [Demo](docs/demo.md)
 
-1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD` with a local password.
-2. With Java 25, run `java scripts/GenerateDevAuthKeys.java` from the repository root. Keep the generated files in `.local/auth-keys` across restarts. On POSIX, `export CREATORHUB_BACKEND_USER="$(id -u):$(id -g)"` lets the unprivileged container read the owner-only key.
-3. Generate separate development storage credentials with `java scripts/GenerateDevMediaCredentials.java` under the same OS account that runs Compose. Keep the ignored `.local/media.env` file across restarts. The generator preserves an existing file.
-4. Run `docker compose up -d --build --wait` from the repository root. In the existing workspace use `docker compose --env-file .local/runtime.env -p creatorhub-runtime up -d --build --wait`.
-5. Open [CreatorHub](http://127.0.0.1:3000), register, and retrieve the verification link in [Mailpit](http://127.0.0.1:8025). Use the configured frontend origin exactly so that browser mutations pass the trusted-origin check. The original health UI is at `/status`.
+## Product features
+
+| Audience             | Capabilities                                                                                                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Members and visitors | Verified registration, session management, personal profiles and privacy, discovery, creator follows, following feed, public and gated posts, comments, replies, likes, private bookmarks, notifications and membership history. |
+| Creators             | Onboarding, branded storefronts, owner-only preview, post drafts and publishing, rich text and attachments, media library, monthly and yearly tier offers, Stripe Connect Sandbox onboarding, and analytics with CSV exports.    |
+| Moderators           | Scoped report and case review, assignment, decisions, reversible restrictions on eligible posts and comments, and auditable actions.                                                                                             |
+| Administrators       | Account and role administration, restrictions, audit logs, creator storefront moderation, operational dashboard and read-only currency-separated financial summaries.                                                            |
+
+### Discover, follow and publish
+
+<p align="center"><a href="docs/screenshots/creator-studio-preview.png"><img src="docs/screenshots/creator-studio-preview.png" width="900" alt="Creator Studio published page preview"></a></p>
+
+_Owner-only Studio preview of the published creator page, with edit, unpublish and public-view controls._
+
+The responsive interface supports both light and dark themes. React Router separates public, authenticated and staff workspaces, and TanStack Query handles server state. Secondary workspaces load on demand.
+
+## System architecture
+
+CreatorHub is a **modular monolith** with explicit domain ownership and transactional boundaries. One deployable Spring Boot API keeps the local system straightforward to operate while narrow interfaces, ArchUnit checks and separate persistence ownership keep features independently understandable.
+
+```mermaid
+flowchart LR
+    Browser[React + TypeScript] --> Proxy[Nginx / Vite same-origin proxy]
+    Proxy --> API[Spring Boot API]
+    API --> Auth[Authentication and authorization]
+    API --> Domain[Creator, membership, content and social modules]
+    API --> Staff[Analytics and administration]
+    Auth --> DB[(PostgreSQL 18)]
+    Domain --> DB
+    Staff --> DB
+    Domain --> Storage[(Private S3-compatible storage)]
+    Domain --> Billing[Billing and reconciliation]
+    Billing --> Stripe[Stripe Sandbox]
+    Stripe -->|Signed webhooks| Billing
+    Billing --> DB
+    DB --> Outbox[Transactional outbox workers]
+    Outbox --> SMTP[SMTP / local Mailpit]
+```
+
+| Layer                    | Technologies and decisions                                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend                  | Java 25, Spring Boot 4.2, Spring MVC, Spring Security, JPA/Hibernate and JDBC projections. Services own transactions and business authorization.                 |
+| Frontend                 | React 19, TypeScript 6, Vite 8, React Router, TanStack Query, Tailwind CSS 4. Domain API adapters and on-demand workspace routes separate data and presentation. |
+| Persistence              | PostgreSQL 18, Liquibase, UUIDs, foreign keys, constraints, row locks and immutable price revisions. Hibernate validates mapped tables on startup.               |
+| Storage and integrations | Private SeaweedFS S3-compatible storage, Stripe Connect/Checkout Sandbox, Mailpit for local email and durable webhook inboxes.                                   |
+| Tooling                  | Docker Compose, Maven Wrapper, npm, GitHub Actions, JUnit/Testcontainers, Vitest, Playwright, k6 and Chrome performance instrumentation.                         |
+
+### Database and domain model
+
+```mermaid
+erDiagram
+    users ||--|| user_profiles : owns
+    users ||--o{ auth_sessions : signs_in_with
+    users ||--o| creator_profiles : owns
+    users ||--o{ creator_follows : follows
+    creator_profiles ||--o{ creator_follows : receives
+    creator_profiles ||--o{ membership_tiers : offers
+    membership_tiers ||--o{ tier_prices : versions
+    creator_profiles ||--o{ posts : publishes
+    posts ||--o{ post_media : attaches
+    media_assets ||--o{ post_media : referenced_by
+    posts ||--o{ comments : receives
+    users ||--o{ content_reports : submits
+    moderation_cases ||--o{ content_reports : groups
+    users ||--o{ checkout_sessions : starts
+    tier_prices ||--o{ checkout_sessions : selects
+    checkout_sessions ||--o| stripe_subscriptions : produces
+    stripe_subscriptions ||--o{ stripe_invoices : bills
+    stripe_subscriptions ||--o{ stripe_paid_periods : verifies
+```
+
+This simplified model shows the principal relationships. Financial amounts are stored in integer minor units with currency, and provider identities and verified paid periods are retained for independent entitlement checks. Logical restrictions preserve content and audit history. Schema changes are appended through versioned Liquibase migrations and checked on fresh and populated PostgreSQL databases.
+
+[Architecture](docs/architecture.md) · [Database model](docs/database.md) · [Architectural decisions](docs/adr/) · [OpenAPI 3.1 contract](docs/openapi.yaml)
+
+## Security and account management
+
+Authentication uses verified email accounts, Argon2id password hashing, short-lived RSA-signed JWT access tokens held in browser memory and rotated refresh tokens in HttpOnly cookies. Refresh rotation, replay handling, live session checks, CSRF and trusted-origin validation protect browser mutations. Session revocation remains effective after access tokens have been issued. Explicit server-side role, account-state, resource ownership, publication and audience checks enforce access independently of client navigation.
+
+<p align="center"><a href="docs/screenshots/active-sessions.png"><img src="docs/screenshots/active-sessions.png" width="900" alt="Active sessions list with current device, activity timestamps, expiration and revocation actions"></a></p>
+
+_Active sessions show signed-in devices, last activity and expiration with individual revocation and sign-out-everywhere controls._
+
+[Authentication](docs/authentication-contract.md) · [Authorization](docs/authorization-contract.md) · [Security design](docs/security.md)
+
+## Payments and premium access
+
+Stripe Sandbox integration separates creator payment readiness from content publishing. Creators complete Stripe-hosted Connect onboarding and synchronize payment and payout capabilities. When eligible, a member selects a current price. The backend reserves the operation, validates the offer and destination, creates hosted Checkout and reconciles verified provider evidence through signature-checked webhooks and bounded retries. Subscription lifecycle supports cancellation, renewal and reconciliation of invoices and paid periods. A redirect alone cannot unlock content.
+
+<table>
+  <tr><td width="50%"><a href="docs/screenshots/monetization-onboarding-required.png"><img src="docs/screenshots/monetization-onboarding-required.png" width="570" alt="Studio Monetization onboarding required and Checkout unavailable"></a></td><td width="50%"><a href="docs/screenshots/monetization-ready.png"><img src="docs/screenshots/monetization-ready.png" width="570" alt="Studio Monetization with payment processing and payouts ready in Sandbox"></a></td></tr>
+  <tr><td>Initial connection state shows outstanding requirements and unavailable Checkout.</td><td>After synchronization, the Studio shows submitted details, payment and payout readiness in Sandbox.</td></tr>
+  <tr><td colspan="2" align="center"><a href="docs/screenshots/stripe-hosted-onboarding.png"><img src="docs/screenshots/stripe-hosted-onboarding.png" width="740" alt="Stripe-hosted Sandbox onboarding shows identity verification in progress"></a><br>Stripe-hosted test onboarding indicates that identity verification is pending.</td></tr>
+</table>
+
+<table>
+  <tr><td width="50%"><a href="docs/screenshots/stripe-hosted-checkout.png"><img src="docs/screenshots/stripe-hosted-checkout.png" width="570" alt="Stripe Sandbox Checkout for the Expedition Club monthly tier with empty payment fields"></a></td><td width="50%"><a href="docs/screenshots/checkout-payment-confirmed.png"><img src="docs/screenshots/checkout-payment-confirmed.png" width="570" alt="CreatorHub Stripe Checkout return with confirmed initial Sandbox payment and active subscription"></a></td></tr>
+  <tr><td>Stripe-hosted Checkout presents the selected monthly offer and test payment form.</td><td>CreatorHub displays the confirmed initial Sandbox payment and active provider subscription.</td></tr>
+</table>
+
+Premium access evaluates current verified paid coverage and tier eligibility against PostgreSQL evidence. The same decision protects post bodies, discussion and attachments. Locking a post returns its intended teaser while withholding protected content.
+
+<table>
+  <tr><td width="43%" align="center"><a href="docs/screenshots/creator-storefront.png"><img src="docs/screenshots/creator-storefront.png" width="365" alt="Olivia Bennett storefront with membership tiers and a locked paid post preview"></a></td><td width="57%" align="center"><a href="docs/screenshots/premium-post-unlocked.png"><img src="docs/screenshots/premium-post-unlocked.png" width="500" alt="Unlocked paid Lightroom workflow article with full content and attachment section"></a></td></tr>
+  <tr><td>Creator storefront with cover, categories, membership pricing and recent posts. The paid Lightroom post card is marked locked.</td><td>Full Lightroom article under an authorized view, including the attachment section.</td></tr>
+</table>
+
+[Stripe design and Sandbox setup](docs/payments.md) · [Subscription lifecycle ADR](docs/adr/0015-stripe-subscription-lifecycle.md) · [Entitlement ADR](docs/adr/0016-paid-content-entitlements.md)
+
+### Private media and notifications
+
+Uploads are validated and stored privately through the media service. Profile images have purpose-specific access rules. Post assets use quota reservations, ownership and readiness checks, temporary delivery grants and streaming with byte-range support. Access is evaluated again when protected bytes are requested. The browser never receives storage credentials.
+
+A transactional outbox records events alongside the originating state change. Bounded workers process durable events and deduplicate per recipient while honoring notification preferences. Notifications cover supported creator, community, billing and moderation events through in-app delivery and optional email. A durable, signature-verified Stripe inbox separately handles external events and retries.
+
+[Media contract](docs/media-contract.md) · [Outbox and notification ADR](docs/adr/0018-notifications-outbox.md)
+
+## Creator analytics and administration
+
+Creator Studio derives revenue, membership, audience, engagement and recurring revenue metrics from persisted evidence, with date range, timezone and currency filters and CSV exports. Financial totals stay currency-separated. Unavailable data is represented explicitly.
+
+<p align="center"><a href="docs/screenshots/creator-analytics.png"><img src="docs/screenshots/creator-analytics.png" width="900" alt="Creator analytics filters, revenue cards, charts and recurring metrics"></a></p>
+
+_Creator analytics shows filters, CSV export controls, local Sandbox collection totals and fee breakdown, revenue and paid-member trends, and recurring-revenue snapshots._
+
+Staff review user reports in scoped moderation cases. Assignment, review, resolution and restoration are recorded with audit events. Platform visibility is independent of creator publication and audience decisions. Administrators also get a real-data operational overview and read-only financial summaries.
+
+<table>
+  <tr><td width="50%"><a href="docs/screenshots/administration-dashboard.png"><img src="docs/screenshots/administration-dashboard.png" width="570" alt="Administration dashboard with platform account and activity metrics and recent audit events"></a></td><td width="50%"><a href="docs/screenshots/moderation-cases.png"><img src="docs/screenshots/moderation-cases.png" width="570" alt="Moderation case queue with filters and resolved post case"></a></td></tr>
+  <tr><td>Administrative account, platform and moderation counters with recent audit activity.</td><td>Filterable case queue showing a resolved post case with a platform restriction.</td></tr>
+</table>
+
+Staff account and internal record identifiers were masked in the supplied screenshots. Captures contain local demo and Sandbox data. Click any image for its original resolution.
+
+[Analytics metric contract](docs/adr/0019-creator-analytics.md) · [Administration and moderation](docs/administration-moderation.md) · [Screenshot index](docs/screenshots/README.md)
+
+## Measured performance
+
+Phase 20 compared baseline and optimized images on the same local hardware and synthetic dataset with 600 creators, 67,882 follows and 4,912 posts. Results below are controlled local measurements, with three virtual users for API workloads and a throttled mobile Chrome profile for navigation.
+
+| Metric                                          |   Baseline |    Optimized |        Change |
+| ----------------------------------------------- | ---------: | -----------: | ------------: |
+| Follower-ranked discovery P95                   |  384.19 ms |     26.77 ms |   93.0% lower |
+| Discovery throughput                            | 8.67 req/s | 135.74 req/s |         15.7× |
+| Admin user directory SQL statements per request |          9 |            5 |   44.4% fewer |
+| Following feed SQL statements per request       |         15 |            9 |   40.0% fewer |
+| Analytics overview SQL statements per request   |         16 |           11 |   31.3% fewer |
+| Landing JavaScript transferred                  |  576,413 B |    186,196 B | 67.7% smaller |
+| Mobile landing LCP                              |   4,936 ms |     2,648 ms |   46.4% lower |
+
+**210,054 timed HTTP requests with zero errors** across 96 runs and 16 endpoints. Query planning changes aggregate eligible follows using the existing index, targeted account/role projections avoid unnecessary Hibernate hydration, and analytics reuses financial evidence. Lazy route loading and static compression reduce initial transfer. Feed and analytics HTTP latency varied despite fewer SQL calls. Phase 16 repeated focused discovery/feed measurements with 16,316 requests and zero errors, preserving statement counts of 4, 4 and 9. These measurements describe the local benchmark environment.
+
+[Complete methodology, results and limitations](docs/performance.md) · [Phase 16 regression comparison](docs/administration-moderation.md#focused-performance-comparison)
+
+## Automated testing and CI
+
+Latest reviewed main CI recorded 230 backend tests with zero failures, errors or skips and 164 frontend tests across 16 files. Phase 16 local verification also recorded 18 passing Playwright journeys, production builds, clean and populated migrations and Hibernate validation. The Phase 16 PR and reviewed main baseline passed backend, frontend and Compose GitHub Actions jobs.
+
+- **Backend** uses JUnit, Testcontainers PostgreSQL and deterministic Stripe adapter fixtures for database, authorization, entitlement, moderation and billing behavior.
+- **Frontend** uses Vitest and Testing Library alongside type checking, ESLint, formatting and the production build.
+- **End-to-end** uses Playwright with isolated accounts, storage, Mailpit and Sandbox fixture adapters. Genuine Stripe Sandbox verification is a separate manual workflow.
+- **CI** builds and verifies the backend, frontend and Compose connectivity on pushes and pull requests. The repository has local deployment instructions and Docker images. Production delivery is a future milestone.
+
+[CI workflow](.github/workflows/ci.yml) · [Phase 16 PR checks](https://github.com/SviatoslavBeiar/CreatorHub/actions/runs/49314437036) · [Reviewed main CI](https://github.com/SviatoslavBeiar/CreatorHub/actions/runs/50517363644) · [Test instructions](docs/local-development.md#run-checks)
+
+## Run locally
+
+Install Java 25, Docker with Compose v2 and Git. For standalone development, install Node.js 26 with npm. From a fresh checkout:
 
 ```sh
+git clone https://github.com/SviatoslavBeiar/CreatorHub.git
+cd CreatorHub
+cp .env.example .env
+# Set a local POSTGRES_PASSWORD in .env before startup.
+java scripts/GenerateDevAuthKeys.java
+java scripts/GenerateDevMediaCredentials.java
+docker compose up -d --build --wait
 curl --fail http://127.0.0.1:3000/api/health
-# {"status":"UP"}
 ```
 
-The host ports bind to loopback. The SeaweedFS S3 API listens at `http://127.0.0.1:9000` by default, with no administration console published. The browser requests images through CreatorHub. Change `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT`, or `CREATORHUB_MEDIA_PORT` in `.env` when needed. Run `docker compose down` to stop the stack. The named database and object storage volumes persist across restarts. The database initialization credentials apply when the volume is created. If you change the password after initialization, update the PostgreSQL role as well.
+On Windows PowerShell, use `Copy-Item .env.example .env` for the template. On POSIX, set `CREATORHUB_BACKEND_USER` to the UID:GID that owns the generated key directory if needed. Keep generated keys, media credentials and named volumes across restarts. Stripe defaults to disabled for fresh local setups. The trusted frontend origin must match the browser URL.
 
-## Develop locally
+| Service                | Local URL                                                     |
+| ---------------------- | ------------------------------------------------------------- |
+| CreatorHub frontend    | [127.0.0.1:3000](http://127.0.0.1:3000)                       |
+| Same-origin API health | [127.0.0.1:3000/api/health](http://127.0.0.1:3000/api/health) |
+| Backend health         | [127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health) |
+| Mailpit                | [127.0.0.1:8025](http://127.0.0.1:8025)                       |
 
-Prerequisites are a Java 25 JDK, Node.js 26 with npm, and a Docker engine for PostgreSQL and Testcontainers. The backend's Maven Wrapper downloads Maven on first use. On Linux and macOS, install `unzip` so the wrapper can extract the checksummed distribution.
+Register, open the email verification link in Mailpit, and sign in. Use `docker compose stop` to pause the stack while retaining data. See [local development and deployment](docs/local-development.md) for existing project-specific configuration, independent development ports, automated checks and Stripe overlays, and [manual verification](docs/manual-verification.md) for first administrator bootstrap and feature workflows.
 
-1. Complete the environment, signing key, and storage credential setup above. Run `docker compose up -d --wait postgres mailpit storage`, or keep the existing runtime stack and use the alternate application ports below.
-2. In IntelliJ IDEA, import `backend/pom.xml`, use JDK 25, and run `com.creatorhub.CreatorHubApplication` with the following environment. From the terminal in `backend/`, run `sh ./mvnw spring-boot:run` or PowerShell `./mvnw.cmd spring-boot:run`. Set `JAVA_HOME` to the JDK 25 installation for the wrapper.
+## Portfolio demo
 
-   | Variable | Value for local development |
-   | --- | --- |
-   | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://127.0.0.1:5432/creatorhub`, adjusted for your port and database |
-   | `SPRING_DATASOURCE_USERNAME` | Value of `POSTGRES_USER` |
-   | `SPRING_DATASOURCE_PASSWORD` | Value of `POSTGRES_PASSWORD` |
-   | `SPRING_PROFILES_ACTIVE` | `dev` |
-   | `SERVER_ADDRESS` / `SERVER_PORT` | `127.0.0.1` / `8081` |
-   | `CREATORHUB_AUTH_PRIVATE_KEY` | `file:D:/CreatorHub/.local/auth-keys/private.pem` |
-   | `CREATORHUB_AUTH_PUBLIC_KEY` | `file:D:/CreatorHub/.local/auth-keys/public.pem` |
-   | `CREATORHUB_AUTH_FRONTEND_URL` | `http://127.0.0.1:5173` |
-   | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` | `127.0.0.1` / `1025` |
-   | `CREATORHUB_MEDIA_ENDPOINT` | `http://127.0.0.1:9000`, adjusted for your storage port |
-   | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Load from `.local/media.env` in the run configuration |
+The local portfolio dataset uses fictional people and original generated imagery. It includes Olivia Bennett, a photographer, Daniel Morgan, a software engineer, Emma Wilson, a free follower, and James Carter, a member shown completing a Sandbox purchase. Each creator has a storefront, two tier offers and three posts covering public, follower-only and paid content. Demo credentials and fixture scripts stay in the local ignored directory. On a fresh checkout, use the documented manual workflows to recreate the sample independently.
 
-3. In WebStorm, open `frontend/` and use Node 26. Run `npm ci`, set `API_PROXY_TARGET=http://127.0.0.1:8081` in the npm run configuration, and run `npm run dev -- --host 127.0.0.1`. Open [the Vite server](http://127.0.0.1:5173). In PowerShell, use `$env:API_PROXY_TARGET='http://127.0.0.1:8081'` and `npm.cmd run dev -- --host 127.0.0.1`. `VITE_API_TIMEOUT_MS` optionally changes the browser's API deadline from its default of 5000 ms. Values prefixed with `VITE_` are public.
+[Demo walkthrough, six post routes and screenshot context](docs/demo.md)
 
-For the IntelliJ run configuration, select the backend module with JDK 25 and set its working directory to `backend/`. For a terminal launch with those same environment values, run `./mvnw.cmd verify` and then `java -jar target/creatorhub.jar` from `backend/`. In WebStorm, use the `dev` script from `frontend/package.json` with working directory `frontend/` and arguments `-- --host 127.0.0.1 --port 5173 --strictPort`. Verify the development proxy at `http://127.0.0.1:5173/api/health`.
+## Known limitations and roadmap
 
-Use the `prod` backend profile with a trusted HTTPS frontend origin, securely mounted RSA keys, a real SMTP relay, and a private S3-compatible bucket configured over HTTPS. Supply dedicated storage credentials scoped to bucket objects and keep storage administration outside the browser. The S3 client can use MinIO or an equivalent compatible service. Mailpit is for local development. Integration tests select `test` and obtain their database configuration from Testcontainers.
+- Phases 00–17 and 20 have implemented and verified milestones recorded in [PLANS.md](PLANS.md). Phase 16 was merged through PR #17. Phase 18 security audit/penetration testing, Phase 19 final integration testing and Phase 21 release deployment remain deferred.
+- Billing is verified in Stripe Sandbox. Complete refund, dispute, transfer reversal and payout reconciliation, financial retention policies and real-payment operational review remain future work.
+- Performance evidence comes from local synthetic workloads. Sustained production load, external clients, CDN behavior and field Core Web Vitals remain unmeasured.
+- The current deployment model is local Docker Compose. Production readiness still requires real infrastructure configuration, operational alerting and verified backup/restore procedures.
 
-## Verify user profiles manually
-
-Sign in and open `/settings/profile`. Edit the profile and upload a JPEG or PNG avatar and cover. Open `/profile` and reload to verify persistence. Set the profile to Public in `/settings/privacy`, then open `/u/USERNAME` and search for it at `/discover` in a separate anonymous window. Change visibility to Registered users or Private and repeat the check. For deactivation, use a separate test account in `/settings/account`, confirm with its current password, and verify that it cannot sign back in. [Profile contract](docs/profile-contract.md)
-
-## Verify creator flows manually
-
-Sign in with a verified test account and open `/become-a-creator`. Complete onboarding to create a draft, then edit its text, categories, links and images at `/studio/profile`. Open the private preview at `/studio/preview` and choose Publish creator page. Open `/c/SLUG` in a separate window and find it at `/discover/creators`. Sign in with a separate eligible account to follow the page, then check `/following` and the creator's follower count. Withdraw the page to confirm anonymous reads, search and direct media no longer return it. The same Docker, Java 25 and Vite instructions apply to these endpoints. [Creator contract](docs/creator-contract.md)
-
-## Verify membership tiers manually
-
-Sign in with an eligible creator and open [Studio Memberships](http://127.0.0.1:3000/studio/memberships). Create a tier draft with a name, description and ordered benefits. Add a monthly or yearly offer with one of USD, EUR, PLN or GBP. The first stored price locks the catalog currency. Change an offer from its price history page and check that the original version is retired and still listed.
-
-Preview the tier and publish it. Publish the creator page separately, then open `/c/SLUG` in a private window to check the current offers, billing intervals and annual savings. Withdraw the tier to hide it, or archive it to retire its offers and keep history. The membership catalog is informational. [Membership contract](docs/membership-contract.md)
-
-Use the Docker Compose or standalone Java 25 and Vite startup instructions above. For an isolated smoke run with fresh credentials, use the Compose CI smoke command below.
-
-## Verify posts manually
-
-Sign in as a verified creator and open [Studio Posts](http://127.0.0.1:3000/studio/posts). Create a draft with text and tags, save, and use private preview. Publish it and visit `/c/CREATOR_SLUG/posts/POST_SLUG` in a separate window. The creator page must also be published.
-
-For a followers-only post, enter a teaser intended for public display. In a separate account, open the post before following, then follow and verify that the body appears and that the post is listed at [Following Feed](http://127.0.0.1:3000/feed). Unfollow to verify that access is removed. For a paid post, compare its locked teaser as a guest with the body and attachments as a qualifying Sandbox subscriber. Selected-tier posts require the exact purchased tier. [Post contract](docs/post-contract.md) · [Entitlement policy](docs/adr/0016-paid-content-entitlements.md)
-
-## Verify engagement manually
-
-From a published public post, sign in with a separate verified account to comment, reply, edit, like, and save it. Reopen the post as a guest to check visible discussion and sign-in prompts. As the creator, pin a root and hide and restore a test comment. Open [Saved Posts](http://127.0.0.1:3000/saved) to see your own bookmarks. Save a discoverable premium post as a nonmember and verify that only the teaser is available. If a saved post is later withdrawn, its generic unavailable entry can still be removed. [Engagement ADR](docs/adr/0017-community-engagement.md)
-
-## Verify notifications manually
-
-Use a separate verified account to follow a test creator, then publish a test post as that creator. Open the notification bell or [Notification Center](http://127.0.0.1:3000/notifications) to see each account's own events. Mark an item read and reload to verify the unread count. Use [Notification settings](http://127.0.0.1:3000/settings/notifications) to opt into supported billing emails. The isolated Stripe adapter tests verify delivery through [test Mailpit](http://127.0.0.1:8325). The default Compose runtime uses [its own Mailpit](http://127.0.0.1:8025). [Notification ADR](docs/adr/0018-notifications-outbox.md)
-
-## Verify Creator Studio analytics
-
-Open [Creator Studio Analytics](http://127.0.0.1:3000/studio/analytics) as a creator. Select a reporting range and timezone, then compare the period's successful collections with payment records in the same currency. Recurring figures and current audience are snapshots. Use the export controls to download revenue, tier or content results for the same range. Compare the eligible creator's report against a separate account to confirm each workspace displays its own data. [Analytics metric contract](docs/adr/0019-creator-analytics.md)
-
-## Verify the Media Library
-
-Sign in as a verified creator and open [Media Library](http://127.0.0.1:3000/studio/media). Upload a supported image or a short audio or video file and confirm it appears with its byte size. Open a post draft, select the uploaded asset and save the attachment. Preview privately, then publish the post and open it as a visitor. For a followers-only post, use a separate account to verify that the attachment appears after following and is removed after unfollowing.
-
-Uploads use the same-origin Nginx or Vite proxy. Nginx permits up to 251 MiB for the library request and keeps the existing 11 MiB limit on other API paths. The servlet writes multipart data to disk, up to 250 MiB per file and 251 MiB per request. Category limits and the creator quota may be lowered through the environment. Allow temporary disk space for request bodies and normalized images. No new external service or key is needed. [Media contract](docs/media-contract.md)
-
-## Verify Stripe Connect
-
-Open [Studio Monetization](http://127.0.0.1:3000/studio/monetization) as an eligible creator. With the default configuration it reports Stripe unavailable. To connect a Sandbox account, configure the ignored runtime environment file, authenticate Stripe CLI to the intended Sandbox, and forward Connect events. Use Stripe-hosted onboarding and review the payment and payout indicators independently after returning to CreatorHub. [Connect setup and smoke test](docs/payments.md#sandbox-setup-and-smoke-test)
-
-Sandbox checkout is a separate opt-in. It supports eligible Poland Sandbox creators with published monthly or yearly PLN or USD offers. Start the matched platform webhook listener and set the trusted frontend URL before testing. The same standalone Java and Vite workflow can use Sandbox Checkout by setting the backend properties in the ignored environment and forwarding webhooks to port `8081`. [Sandbox Checkout setup and recovery](docs/payments.md#sandbox-checkout-and-initial-payment)
-
-Subscribers can manage their current Stripe memberships in [Purchased memberships](http://127.0.0.1:3000/settings/memberships) and review [payment history](http://127.0.0.1:3000/settings/payments). Set a dedicated Sandbox Billing Portal configuration and enable scheduled reconciliation only in environments that can use the matching Stripe Sandbox. [Lifecycle setup](docs/payments.md#subscription-lifecycle)
-
-For standalone development, set the Stripe variables in the backend IntelliJ IDEA run configuration and keep them out of checked-in project settings. Use `CREATORHUB_AUTH_FRONTEND_URL=http://127.0.0.1:5173`, backend port `8081` and the existing Vite `API_PROXY_TARGET=http://127.0.0.1:8081` in WebStorm. Forward the listener to port `8081` for the standalone backend. Both Studio callback URLs derive from the configured frontend origin unless explicitly set to the same exact routes.
-
-For the deterministic browser suite on Windows, set `JAVA_HOME` to Java 25 and use the isolated environment and port settings in [Run checks](#run-checks), including a dedicated `AUTH_KEY_DIRECTORY`. The runner starts Java and Vite against real PostgreSQL, Mailpit and storage with a test-only Stripe gateway. It retains the isolated volumes for inspection and does not use a Stripe account.
-
-```powershell
-powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-stripe
-```
-
-Run the checkout browser scenario against the real application, isolated PostgreSQL and private object storage. The test-only Stripe adapter exercises verified purchase, expiry, failed renewal and recovery, tier isolation, protected playback and downloads, withdrawal, and account switching without sending any requests to Stripe.
-
-```powershell
-powershell -NoProfile -File e2e/verify-monetization.ps1 -EnvironmentFile .local/e2e.env -Project creatorhub-e2e-checkout -Checkout
-```
-
-## Initialize the first administrator
-
-Sign up, verify the intended account with Mailpit, and sign in. In the browser's Network panel, find `user.id` in the response to `POST /api/v1/auth/login`. From the repository root, run the following command and replace `ACCOUNT_UUID` with that verified account's UUID.
-
-```sh
-docker compose --env-file .local/runtime.env -p creatorhub-runtime run --rm --no-deps -e SPRING_PROFILES_ACTIVE=dev,admin-bootstrap backend --creatorhub.bootstrap.user-id=ACCOUNT_UUID
-```
-
-In IntelliJ IDEA, duplicate the backend run configuration, use the same local database and key environment, set `SPRING_PROFILES_ACTIVE=dev,admin-bootstrap`, and pass `--creatorhub.bootstrap.user-id=ACCOUNT_UUID` as a program argument. Run this configuration once. For production use `prod,admin-bootstrap` with the production configuration. The command exits when finished and requires a fresh sign-in to use the administrator role. It refuses to run again after successful setup.
-
-Open [administration](http://127.0.0.1:3000/admin), [user management](http://127.0.0.1:3000/admin/users), and the [audit log](http://127.0.0.1:3000/admin/audit-logs) as an administrator. [Account moderation](http://127.0.0.1:3000/moderation) is available to moderators and administrators. To verify the workflow manually, use a separate ordinary account, suspend it from administration, confirm its prior session is rejected, restore it, sign in again, and inspect both audit events. [Authorization contract](docs/authorization-contract.md)
-
-## Verify reporting and moderation
-
-In an isolated runtime, sign in as a regular account and report a readable post from its public detail page. Check its status in Reports. Open Moderation → Cases as authorized staff, claim the case and record a reason for a decision. Confirm restricted content is unavailable in public views, then restore it from the resolved case. The creator's publication state and audience still apply. Open Administration for operational counts and the read-only, currency-separated financial overview. [Administration and moderation](docs/administration-moderation.md)
-
-## Run checks
-
-```sh
-cd backend
-sh ./mvnw verify
-```
-
-On Windows, use `./mvnw.cmd verify`. The PostgreSQL integration test starts its own container. In a separate shell from the root, run the frontend checks.
-
-```sh
-cd frontend
-npm ci
-npm run typecheck
-npm run lint
-npm test
-npm run format:check
-npm run build
-```
-
-For browser tests, use a fresh, separate Compose project and an ignored `.local/e2e.env` with its own PostgreSQL password and ports. Use `FRONTEND_PORT=3300`, `BACKEND_PORT=8380`, `POSTGRES_PORT=55432`, `MAILPIT_WEB_PORT=8325`, `MAILPIT_SMTP_PORT=1125`, `CREATORHUB_MEDIA_PORT=19000` and `CREATORHUB_MEDIA_ENV_FILE=.local/e2e-media.env`. Generate that separate credential file with `java scripts/GenerateDevMediaCredentials.java .local/e2e-media.env`. The tests use isolated accounts and object storage. Choose a new project name with the `creatorhub-e2e-` prefix for each full run.
-
-```sh
-docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac up -d --build --wait
-export CREATORHUB_E2E_BOOTSTRAP_PROJECT=creatorhub-e2e-rbac
-cd e2e
-npm ci
-npx playwright install chromium
-npm test
-cd ..
-docker compose --env-file .local/e2e.env -p creatorhub-e2e-rbac down
-```
-
-In PowerShell, use `$env:CREATORHUB_E2E_BOOTSTRAP_PROJECT='creatorhub-e2e-rbac'`. To use an installed Chrome, set `PLAYWRIGHT_CHANNEL=chrome` before running the browser tests. The authentication-only suite can target alternate endpoints using `CREATORHUB_E2E_URL` and `CREATORHUB_E2E_MAILPIT`. The authorization and profile journeys require the isolated loopback ports above.
-
-### Compose CI smoke check
-
-From a fresh checkout, run `bash scripts/verify-compose.sh` with Java 25, Docker Compose, OpenSSL and curl available. If the local runtime is already using the default ports, use the following command in Bash.
-
-```sh
-FRONTEND_PORT=3400 BACKEND_PORT=8480 POSTGRES_PORT=56432 \
-MAILPIT_WEB_PORT=8425 MAILPIT_SMTP_PORT=1425 CREATORHUB_MEDIA_PORT=29000 \
-bash scripts/verify-compose.sh
-```
-
-The original CI job generated JWT keys but omitted the credentials file that both SeaweedFS and Spring Boot load. The local runtime already had that file from setup. The smoke script creates its own ignored file, JWT key directory, PostgreSQL password and Compose project on each run. Compose validates the configuration, waits for service health, and checks the frontend, same-origin API, Mailpit and S3 bucket privacy. On failure it prints bounded service logs. It removes its temporary files and disposable project volumes on exit.
-
-### Local performance benchmark
-
-The Phase 20 scripts run bounded HTTP, PostgreSQL, Chrome, JVM and media measurements in a dedicated Compose project with synthetic fixtures. Results and generated credentials stay under the ignored `.local/` directory. [Benchmark setup and comparison](docs/performance.md)
-
-## Design and roadmap
-
-Phase 20 follows the Phase 17 redesign and focuses on measured performance. Phase 16 adds private reporting, moderation cases, and operational and financial staff views. Phases 18 and 19 remain deferred. [Frontend design guide](docs/frontend-design.md) · [Administration and moderation](docs/administration-moderation.md) · [Roadmap](PLANS.md)
-
-- [Architecture](docs/architecture.md) and [decisions](docs/adr/)
-- [Database](docs/database.md) and [security](docs/security.md)
-- [Requirements](docs/requirements.md), [roadmap](PLANS.md), and [future payments](docs/payments.md)
-- [OpenAPI contract](docs/openapi.yaml)
-
-<img width="1886" height="827" alt="image" src="https://github.com/user-attachments/assets/51264ea2-8e96-4538-a917-28c377f5e094" />
-
+[Requirements](docs/requirements.md) · [Roadmap and evidence](PLANS.md) · [Frontend design](docs/frontend-design.md)

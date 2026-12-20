@@ -16,9 +16,9 @@ Staff actions, analytics and CSV exports still require backend authorization. Pu
 
 ## Browser checks
 
-Run the [frontend checks](../README.md#run-checks), then use the isolated Playwright setup to exercise public, authenticated and authorized staff routes. The responsive checks cover 360, 390, 768, 1024 and 1440 CSS pixels. They test page overflow, theme persistence, key text-token contrast ratios, skip-link focus and modal navigation by keyboard. They support targeted accessibility verification without establishing full WCAG compliance.
+Run the [frontend checks](local-development.md#run-checks), then use the isolated Playwright setup to exercise public, authenticated and authorized staff routes. The responsive checks cover 360, 390, 768, 1024 and 1440 CSS pixels. They test page overflow, theme persistence, key text-token contrast ratios, skip-link focus and modal navigation by keyboard. They support targeted accessibility verification without establishing full WCAG compliance.
 
-For comparison screenshots, use public routes with anonymous browsers or synthetic fixtures. Store the evidence under the ignored `.local/phase17-visuals` directory. Keep real creator financial figures, personal information and protected posts out of screenshots and test artifacts.
+For comparison screenshots, use public routes with anonymous browsers or synthetic fixtures. Store development visual evidence under the ignored `.local/phase17-visuals` directory. The [portfolio screenshot index](screenshots/README.md) contains selected owner-supplied local demonstration captures with staff identifiers masked. Keep real creator financial figures, personal information and privately authored content out of publication screenshots and test artifacts.
 
 ## Phase 17 measurements
 

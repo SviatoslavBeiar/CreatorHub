@@ -1,6 +1,6 @@
 # PostgreSQL schema
 
-Phase 05 deploys seventeen application tables in `public` for accounts, profiles, creators, free follows, images, authentication, and administration. Sections marked planned describe future work.
+The implemented schema extends from accounts and profiles through creator publishing, membership offers, Stripe Sandbox billing, verified entitlements, protected media, engagement, notifications, analytics and platform moderation. Phase 16 added reporting and independent platform visibility in migration `020-moderation` and `021-platform-visibility`. The verified ledger contains 22 changesets. Historical planning sections are explicitly labeled and the deployed billing schema uses the Stripe-specific tables below.
 
 ## Conventions and migrations
 
@@ -103,9 +103,11 @@ erDiagram
 | `creator_social_links` | Profile-owned HTTPS links with position and URL uniqueness. |
 | `creator_follows` | Unique follower and creator pair, with indexes for lists and follower counts. |
 
-Changeset `008-creator-profiles` seeds fourteen taxonomy entries and extends the existing media purposes and audit action constraint. User records, personal images, creator media objects and historical audit entries remain independent. Discovery filters publication and effective account status before applying paging. Stripe accounts remain planned.
+Changeset `008-creator-profiles` seeds fourteen taxonomy entries and extends the existing media purposes and audit action constraint. User records, personal images, creator media objects and historical audit entries remain independent. Discovery filters publication and effective account status before applying paging. Changeset `012-stripe-connect` later adds the creator's scoped Stripe account mapping.
 
-## Membership tiers (implemented) and subscriptions (planned)
+## Membership tiers (implemented) and historical subscription design
+
+The catalog tables in this section are implemented. The generic `subscriptions` and `subscription_history` names and relationships shown here describe the original future design. The implemented lifecycle uses `stripe_subscriptions`, `stripe_invoices`, `stripe_recurring_payments`, `stripe_paid_periods` and `stripe_subscription_operations` under billing. See [subscription lifecycle](adr/0015-stripe-subscription-lifecycle.md).
 
 ```mermaid
 erDiagram
@@ -212,7 +214,27 @@ Changesets `013-stripe-checkout` and `014-stripe-initial-payment` add the platfo
 | `stripe_initial_payments` | Verified initial invoice, invoice payment, PaymentIntent and charge, with independent unique provider identities. Optional fee and transfer identifiers capture observed provider data. |
 | `stripe_platform_webhook_events` | Durable, scoped platform inbox storing normalized event metadata and processing state. |
 
+## Implemented subscription lifecycle and paid coverage
+
+```mermaid
+erDiagram
+    users ||--o{ checkout_sessions : starts
+    creator_profiles ||--o{ checkout_sessions : receives
+    tier_prices ||--o{ checkout_sessions : selects
+    checkout_sessions ||--o| stripe_subscriptions : completes
+    stripe_subscriptions ||--o| stripe_initial_payments : confirms
+    stripe_subscriptions ||--o{ stripe_invoices : bills
+    stripe_invoices ||--o{ stripe_recurring_payments : collects
+    stripe_invoices ||--o| stripe_paid_periods : verifies
+    stripe_subscriptions ||--o{ stripe_paid_periods : covers
+    stripe_subscriptions ||--o{ stripe_subscription_operations : manages
+```
+
+Changeset `015-stripe-subscription-lifecycle` introduces invoices, recurring payment evidence, paid coverage intervals and lifecycle operations. Coverage is associated with its verified invoice and subscription. Provider identities use scoped uniqueness, monetary values use minor units and currency, and relationships preserve historical records. The entitlement query reads the current coverage evidence and subsequent financial/lifecycle safeguards rather than inferring access from Checkout completion. [Lifecycle](adr/0015-stripe-subscription-lifecycle.md) · [Entitlements](adr/0016-paid-content-entitlements.md)
+
 ## Future billing and settlements
+
+This historical design describes possible generic settlement and adjustment tables. The current implemented lifecycle, payment records and paid-period reconciliation are documented in the [subscription lifecycle ADR](adr/0015-stripe-subscription-lifecycle.md). Full refund, dispute, transfer reversal and payout reconciliation remain future work.
 
 ```mermaid
 erDiagram

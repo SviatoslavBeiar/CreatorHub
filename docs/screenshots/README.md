@@ -1,0 +1,20 @@
+# Portfolio screenshot index
+
+All captures were supplied by the project owner. Images retain their source dimensions and PNG format. Internal staff account labels and record identifiers in the two staff captures were covered with opaque masks before publication. Demo creator names, fictional profile images, local aggregate counts and the explicitly labelled Sandbox purchase are visible. No credential fields, API keys, session tokens or entered card details are shown. Captures demonstrate the interface at their recorded time.
+
+|   # | Screenshot                                                               | Visible feature and workflow                                                                                                                   |
+| --: | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+|   1 | [Active sessions](active-sessions.png)                                   | Dark-mode account settings list current and other sessions, device labels, sign-in and activity times, expiry, revocation and global sign-out. |
+|   2 | [Moderation cases](moderation-cases.png)                                 | Staff case queue with status, target type, category, ID and date filters and one resolved post case hidden by platform moderation.             |
+|   3 | [Administration dashboard](administration-dashboard.png)                 | Account-state counters, platform and moderation metrics, and recent audit activity with links to staff workspaces.                             |
+|   4 | [Creator analytics](creator-analytics.png)                               | Date range, timezone, currency and CSV controls, USD Sandbox collection and fee cards, trend charts and recurring metrics.                     |
+|   5 | [Premium post unlocked](premium-post-unlocked.png)                       | Authorized full Lightroom workflow article with paid audience badge, structured headings and the visible start of its attachment.              |
+|   6 | [Checkout payment confirmed](checkout-payment-confirmed.png)             | CreatorHub return screen for James's Expedition Club initial Sandbox payment, monthly billing and active provider subscription.                |
+|   7 | [Stripe-hosted Checkout](stripe-hosted-checkout.png)                     | Stripe test Checkout for the USD 14 monthly offer, with empty contact and card fields.                                                         |
+|   8 | [Creator storefront](creator-storefront.png)                             | Olivia cover, avatar, description, categories, follow state, tier benefits/prices and recent posts, including a locked paid teaser.            |
+|   9 | [Monetization ready](monetization-ready.png)                             | Olivia's Studio displays synchronized Sandbox payment and payout readiness and submitted onboarding details.                                   |
+|  10 | [Stripe-hosted onboarding](stripe-hosted-onboarding.png)                 | Stripe test account verification-in-progress screen before completing the hosted onboarding journey.                                           |
+|  11 | [Monetization onboarding required](monetization-onboarding-required.png) | Studio requires further onboarding, marks readiness as restricted and indicates membership Checkout is unavailable.                            |
+|  12 | [Creator Studio preview](creator-studio-preview.png)                     | Owner-only published-page preview with edit, unpublish and public-view controls.                                                               |
+
+All CreatorHub captures are dark theme. Stripe's hosted screens have their own light presentation. The storefront and full paid article are narrower captures than the staff and Studio views. These images do not themselves establish viewport dimensions or a light-theme CreatorHub capture. See the [README](../../README.md) for the grouped presentation and [walkthrough](../demo.md) for the actual demonstration routes.
