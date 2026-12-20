@@ -2,6 +2,10 @@
 
 **Status: PASSED.** Isolated regression and performance checks passed, and the optimized persistent runtime completed live verification.
 
+## Portfolio summary
+
+The paired local HTTP benchmark completed 210,054 requests with zero errors across 96 timed runs. Follower discovery median-run P95 fell from 384.19 to 26.77 ms (93.0%), and throughput rose from 8.67 to 135.74 requests/s (15.7×). The admin directory reduced SQL statements from 9 to 5 per request (44.4%), and the feed and analytics overview also reduced statement counts. Initial JavaScript transfer fell from 576,413 to 186,196 bytes, and throttled mobile landing LCP from 4,936 to 2,648 ms. Feed and analytics HTTP latency varied despite fewer SQL calls. These figures describe the Phase 20 local measurements on synthetic data. Later Phase 16 verification added a focused paired discovery/feed comparison of 16,316 requests with no errors and preserved statement counts. [Phase 16 comparison](administration-moderation.md#focused-performance-comparison)
+
 The comparison starts at `d8032708b4c418a38ac1c7658c2c33d4f6cda08b`, the merge of Phase 17. GitHub CI passed backend, frontend and Compose at that commit. [GitHub Actions run 49031290092](https://github.com/SviatoslavBeiar/CreatorHub/actions/runs/49031290092)
 
 ## Measurement conditions
